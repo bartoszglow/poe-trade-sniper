@@ -14,6 +14,10 @@ import { NetworkLog } from '../network/network-log.service.js';
 import { normalizeListing } from '../items/item-normalizer.js';
 import { RateLimitGovernor } from '../ratelimit/rate-limit-governor.js';
 import { SessionService } from '../session/session.service.js';
+import {
+  decodeSelfContainedSearchId,
+  isSelfContainedSearchId,
+} from './self-contained-search-id.js';
 
 export interface TradeSearchRef {
   realm: string;
@@ -119,6 +123,12 @@ export class TradeApiClient {
 
   /** GET /api/trade2/search/<realm>/<league>/<id> → the search's query JSON. */
   async resolveQuery(search: TradeSearchRef, correlationId: string): Promise<unknown> {
+    // A self-contained id carries its query and 404s on resolve (api-notes 2026-12-08).
+    if (isSelfContainedSearchId(search.searchId)) {
+      const query = decodeSelfContainedSearchId(search.searchId);
+      if (query === null) throw new TradeApiError(400, 'resolve: unreadable search id');
+      return query;
+    }
     const url = `${this.config.POE_BASE_URL}/api/trade2/search/${search.realm}/${encodeURIComponent(search.league)}/${search.searchId}`;
     const response = await this.request(POLICY_SEARCH, 0, url, {}, correlationId);
     if (!response.ok) {

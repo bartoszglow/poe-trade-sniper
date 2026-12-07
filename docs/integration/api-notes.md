@@ -353,6 +353,9 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
   slug seen on 2026-07-05: it is base64url starting `H4sI` (gzip magic), 150+ characters,
   evidently the compressed query itself. Observed on three different queries through
   `POST /api/searches/from-query`.
+- `GET /api/trade2/search/poe2/Standard/<such id>` → **404** (three of three). The id is
+  not stored server-side: base64url → gunzip yields the exact POSTed query, so the app
+  decodes it locally instead of calling resolve.
 - `TODO(verify)`: whether short slugs are still issued anywhere and still resolve.
 
 ## Adding entries
