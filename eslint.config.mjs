@@ -16,6 +16,8 @@ export default tseslint.config(
       '**/playwright-report/**',
       '**/bundle/**',
       '**/release/**',
+      // local runtime data (DBs, the in-app login's Chrome profile) — never source
+      '**/data/**',
     ],
   },
   js.configs.recommended,
