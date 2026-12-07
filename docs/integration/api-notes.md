@@ -356,6 +356,7 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
 - `GET /api/trade2/search/poe2/Standard/<such id>` → **404** (three of three). The id is
   not stored server-side: base64url → gunzip yields the exact POSTed query, so the app
   decodes it locally instead of calling resolve.
+- The live websocket accepts such ids: three of three connected (2026-12-08, Standard).
 - `TODO(verify)`: whether short slugs are still issued anywhere and still resolve.
 
 ## Adding entries
