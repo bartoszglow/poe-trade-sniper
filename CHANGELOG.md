@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Local API: watch a search built from a query** (`POST /api/searches/from-query`,
+  auto-travel and Buy always off) and **look up trade stat ids by text**
+  (`GET /api/trade-data/stats?contains=`).
 - **A licence, at last.** PoE Trade Sniper is **free to use, but not open
   source** (see `LICENSE`). You may read the code — the repo is public precisely
   so you can audit what the app does with your PoE session before trusting it —

@@ -8,6 +8,7 @@ import { TradeApiClient } from '../trade-api/trade-api.client.js';
 import { buildEngineRegistry, ENGINE_REGISTRY } from './engine-registry.js';
 import { HitDecoratorRegistry } from './hit-decorator.js';
 import { LiveOfferRegistry } from './live-offer-registry.js';
+import { QuerySearchService } from './query-search.service.js';
 import { SearchManager } from './search-manager.js';
 
 @Module({
@@ -27,7 +28,8 @@ import { SearchManager } from './search-manager.js';
     LiveOfferRegistry,
     HitDecoratorRegistry,
     SearchManager,
+    QuerySearchService,
   ],
-  exports: [SearchManager, HitDecoratorRegistry],
+  exports: [SearchManager, HitDecoratorRegistry, QuerySearchService],
 })
 export class SearchModule {}
