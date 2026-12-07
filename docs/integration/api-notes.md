@@ -347,6 +347,14 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
   illiquid item can be pure noise; robust median baseline is mandatory
   (plan 41 D-dw-2). (2026-07-05)
 
+## Search ids — second format (2026-12-08)
+
+- `POST /api/trade2/search/poe2/Standard` returned an `id` that is no longer the short
+  slug seen on 2026-07-05: it is base64url starting `H4sI` (gzip magic), 150+ characters,
+  evidently the compressed query itself. Observed on three different queries through
+  `POST /api/searches/from-query`.
+- `TODO(verify)`: whether short slugs are still issued anywhere and still resolve.
+
 ## Adding entries
 
 New discovery → add a row/bullet **with date + how it was observed** in the

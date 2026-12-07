@@ -25,6 +25,11 @@ describe('parseSearchInput', () => {
     ).toEqual({ realm: 'poe2', league: 'Standard', searchId: 'XyZ987' });
   });
 
+  it('accepts a self-contained (gzip base64url) id', () => {
+    const searchId = 'H4sIAAAAAAAAAzXMMQ6EIBBG4auQv-YE1ltuZ2FhLGZ1JEQXDDMUhnB3xcT6y3s';
+    expect(parseSearchInput(searchId, 'Standard').searchId).toBe(searchId);
+  });
+
   it('rejects garbage', () => {
     expect(() => parseSearchInput('not a search!!', 'Standard')).toThrowError(/does not look like/);
     expect(() => parseTradeSearchUrl('https://example.com/foo')).toThrowError(/Unrecognized/);

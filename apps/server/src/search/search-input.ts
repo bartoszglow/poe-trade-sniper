@@ -1,5 +1,13 @@
 import type { TradeSearchRef } from '../trade-api/trade-api.client.js';
 
+/** Id shapes the trade site has been seen to issue (evidence: api-notes.md). */
+const SEARCH_ID_FORMATS: readonly RegExp[] = [
+  // short slug
+  /^[A-Za-z0-9]{4,20}$/,
+  // self-contained id: base64url of the gzipped query (`H4sI` = gzip magic)
+  /^H4sI[A-Za-z0-9_-]+$/,
+];
+
 /**
  * Accepts a bare search id ("3ZPmDyGs5") or any trade2 URL — page
  * (/trade2/search/<realm>/<league>/<id>[/live]) or websocket
@@ -10,7 +18,7 @@ export function parseSearchInput(input: string, defaultLeague: string): TradeSea
   if (/^(https?|wss?):\/\//.test(trimmed)) {
     return parseTradeSearchUrl(trimmed);
   }
-  if (!/^[A-Za-z0-9]{4,20}$/.test(trimmed)) {
+  if (!SEARCH_ID_FORMATS.some((format) => format.test(trimmed))) {
     throw new Error(`"${trimmed}" does not look like a search id or trade URL`);
   }
   return { realm: 'poe2', league: defaultLeague, searchId: trimmed };

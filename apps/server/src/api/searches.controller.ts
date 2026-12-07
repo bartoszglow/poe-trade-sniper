@@ -68,7 +68,8 @@ const updateSearchSchema = z
   .object({
     label: z.string().min(1).max(80).optional(),
     /** Re-point the row at a different trade search (bare id or URL). */
-    input: z.string().min(1).max(200).optional(),
+    // a self-contained search id runs to hundreds of characters
+    input: z.string().min(1).max(4000).optional(),
     autoTravel: z.boolean().optional(),
     autoBuy: z.boolean().optional(),
     purchaseMode: purchaseModeSchema.nullable().optional(),
