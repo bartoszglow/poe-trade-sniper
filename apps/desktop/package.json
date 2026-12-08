@@ -61,6 +61,14 @@
       "category": "public.app-category.utilities",
       "identity": null
     },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeCliInspectArguments": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "resetAdHocDarwinSignature": true
+    },
     "win": {
       "target": [
         {

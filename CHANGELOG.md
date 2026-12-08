@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Hardening of the local app**: the in-app login no longer opens a network port,
+  a failed login attempt cannot replace a working session, the packaged app
+  refuses debug launch switches and has no developer routes, the price-check
+  hotkey ignores clipboard text that is not an item, and other websites are turned
+  away from the local API.
 - **Your PoE session is now encrypted at rest on Windows and Linux too.** It
   always was on macOS, but the other two platforms silently fell back to storing
   it in plain text — the code promised an encrypted path that had never been

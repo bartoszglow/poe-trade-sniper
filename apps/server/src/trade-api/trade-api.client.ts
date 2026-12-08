@@ -537,16 +537,18 @@ export class TradeApiClient {
   }
 
   /** Login probe: /my-account answers 200 only for a real logged-in session. */
-  async probeMyAccount(correlationId: string): Promise<boolean> {
+  async probeMyAccount(correlationId: string, candidate?: SessionState): Promise<boolean> {
     const response = await this.request(
       POLICY_ACCOUNT,
       0,
       `${this.config.POE_BASE_URL}/my-account`,
       { redirect: 'manual' },
       correlationId,
+      candidate,
     );
     const loggedIn = response.status === 200;
-    this.sessionService.markProbeResult(loggedIn);
+    // The stored session's status only ever describes the stored session.
+    if (!candidate) this.sessionService.markProbeResult(loggedIn);
     return loggedIn;
   }
 
@@ -562,13 +564,15 @@ export class TradeApiClient {
     url: string,
     init: RequestInit,
     correlationId: string,
+    /** Probe a session that is not stored (yet). */
+    candidate?: SessionState,
   ): Promise<Response> {
     const method = init.method ?? 'GET';
     const startMs = Date.now();
 
     let sessionState: SessionState;
     try {
-      sessionState = this.session();
+      sessionState = candidate ?? this.session();
     } catch (error) {
       this.recordHttp(
         method,

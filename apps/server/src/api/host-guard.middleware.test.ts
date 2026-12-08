@@ -53,3 +53,22 @@ describe('HostGuardMiddleware', () => {
     }
   });
 });
+
+describe('HostGuardMiddleware fetch metadata', () => {
+  const run = (site: string) => () =>
+    new HostGuardMiddleware().use(
+      { headers: { host: 'localhost:3500', 'sec-fetch-site': site } } as never,
+      {} as never,
+      () => {},
+    );
+
+  it('rejects another site, including another localhost port', () => {
+    expect(run('cross-site')).toThrow();
+    expect(run('same-site')).toThrow();
+  });
+
+  it('passes our own pages and direct navigation', () => {
+    expect(run('same-origin')).not.toThrow();
+    expect(run('none')).not.toThrow();
+  });
+});

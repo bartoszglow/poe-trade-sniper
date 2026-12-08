@@ -2,11 +2,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Readable, Writable } from 'node:stream';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
-import WebSocket from 'ws';
 import { APP_CONFIG, type AppConfig } from '../config/env.js';
 import { errorMessage } from '../util/error-message.js';
 import { TradeApiClient } from '../trade-api/trade-api.client.js';
+import { CdpPipe } from './cdp-pipe.js';
 import { SessionService } from './session.service.js';
 
 export type LoginCaptureState = 'idle' | 'waiting-login' | 'success' | 'failed';
@@ -57,7 +58,6 @@ export class LoginCaptureService implements OnApplicationShutdown {
     this.cleanup();
     this.startedAtMs = Date.now();
 
-    const debugPort = 9222 + Math.floor(Math.random() * 1000);
     const profileDir = join(this.config.LOGIN_PROFILE_DIR, 'chrome-login-profile');
     mkdirSync(profileDir, { recursive: true });
 
@@ -65,17 +65,16 @@ export class LoginCaptureService implements OnApplicationShutdown {
       this.config.CHROME_BINARY,
       [
         `--user-data-dir=${profileDir}`,
-        `--remote-debugging-port=${debugPort}`,
-        // Bind CDP to loopback explicitly (don't rely on the default): the debug
-        // port exposes the cookie jar during the ~5 min login window (SEC-3).
-        '--remote-debugging-address=127.0.0.1',
+        // A private pipe, never a TCP port: this channel can read the whole jar.
+        '--remote-debugging-pipe',
         '--no-first-run',
         '--no-default-browser-check',
         '--new-window',
         this.config.POE_BASE_URL,
       ],
-      { stdio: 'ignore' },
+      { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
     );
+    const cdp = new CdpPipe(this.chrome.stdio[3] as Writable, this.chrome.stdio[4] as Readable);
     this.chrome.on('error', (error) => this.fail(`cannot launch Chrome: ${error.message}`));
     this.chrome.on('exit', () => {
       if (this.state === 'waiting-login') this.fail('Chrome window was closed before login');
@@ -84,7 +83,7 @@ export class LoginCaptureService implements OnApplicationShutdown {
     this.state = 'waiting-login';
     this.detail = 'log in on the Path of Exile page that just opened';
     this.pollTimer = setInterval(() => {
-      void this.poll(debugPort).catch((error: unknown) => {
+      void this.poll(cdp).catch((error: unknown) => {
         this.logger.debug(`capture poll: ${errorMessage(error)}`);
       });
     }, POLL_INTERVAL_MS);
@@ -104,20 +103,14 @@ export class LoginCaptureService implements OnApplicationShutdown {
     this.cleanup();
   }
 
-  private async poll(debugPort: number): Promise<void> {
+  private async poll(cdp: CdpPipe): Promise<void> {
     if (Date.now() - this.startedAtMs > CAPTURE_TIMEOUT_MS) {
       this.fail('login capture timed out (5 min)');
       return;
     }
 
-    const version = (await (
-      await fetch(`http://127.0.0.1:${debugPort}/json/version`, {
-        signal: AbortSignal.timeout(3_000),
-      })
-    ).json()) as { webSocketDebuggerUrl?: string; 'User-Agent'?: string };
-    if (!version.webSocketDebuggerUrl) return;
-
-    const cookies = await this.fetchCookies(version.webSocketDebuggerUrl);
+    const { cookies } = await cdp.send<{ cookies: CdpCookie[] }>('Storage.getCookies', 5_000);
+    const { userAgent } = await cdp.send<{ userAgent?: string }>('Browser.getVersion', 3_000);
     const poeCookies = cookies.filter((cookie) => cookie.domain.endsWith('pathofexile.com'));
     if (!poeCookies.some((cookie) => cookie.name === 'POESESSID')) return;
 
@@ -125,45 +118,21 @@ export class LoginCaptureService implements OnApplicationShutdown {
     const cookieRecord = Object.fromEntries(
       poeCookies.map((cookie) => [cookie.name, cookie.value]),
     );
-    this.sessionService.setFromCookies(
-      cookieRecord,
-      version['User-Agent'] ?? this.config.FALLBACK_USER_AGENT,
-    );
-    const loggedIn = await this.tradeApi.probeMyAccount(randomUUID());
+    const candidate = {
+      cookies: cookieRecord,
+      userAgent: userAgent ?? this.config.FALLBACK_USER_AGENT,
+      capturedAt: new Date().toISOString(),
+    };
+    // Probe BEFORE saving: a guest jar must never replace a working session.
+    const loggedIn = await this.tradeApi.probeMyAccount(randomUUID(), candidate);
     if (!loggedIn) return; // not logged in yet — keep waiting
+    this.sessionService.setFromCookies(candidate.cookies, candidate.userAgent);
+    this.sessionService.markProbeResult(true);
 
     this.state = 'success';
     this.detail = `captured ${poeCookies.length} cookies — logged in`;
     this.cleanup();
     this.logger.log('login capture succeeded');
-  }
-
-  private fetchCookies(debuggerUrl: string): Promise<CdpCookie[]> {
-    return new Promise((resolveCookies, rejectCookies) => {
-      const socket = new WebSocket(debuggerUrl, { handshakeTimeout: 3_000 });
-      const deadline = setTimeout(() => {
-        socket.terminate();
-        rejectCookies(new Error('CDP cookie read timed out'));
-      }, 5_000);
-      socket.on('open', () => {
-        socket.send(JSON.stringify({ id: 1, method: 'Storage.getCookies' }));
-      });
-      socket.on('message', (raw: Buffer) => {
-        const message = JSON.parse(raw.toString()) as {
-          id?: number;
-          result?: { cookies?: CdpCookie[] };
-        };
-        if (message.id === 1) {
-          clearTimeout(deadline);
-          socket.close();
-          resolveCookies(message.result?.cookies ?? []);
-        }
-      });
-      socket.on('error', (error) => {
-        clearTimeout(deadline);
-        rejectCookies(error);
-      });
-    });
   }
 
   private fail(reason: string): void {

@@ -27,6 +27,8 @@ const devUrl = process.env['SNIPER_DEV_URL'];
 function configureEnvironment(): void {
   // Each desktop install owns its data; the dev stack on :3500 stays untouched.
   process.env['PORT'] ??= DEFAULT_DESKTOP_PORT;
+  // The server defaults to development, which registers the dev-only routes.
+  process.env['APP_ENV'] ??= app.isPackaged ? 'production' : 'development';
   process.env['DB_PATH'] ??= join(app.getPath('userData'), 'sniper.db');
   // Redacted GGG network log — a user can share this file for debugging.
   process.env['LOG_DIR'] ??= join(app.getPath('logs'), 'network');

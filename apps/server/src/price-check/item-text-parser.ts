@@ -149,3 +149,9 @@ export function parseItemText(itemText: string, lexicon: ParserLexicon = EN_LEXI
   }
   return item;
 }
+
+/** True only for text with an item header — anything else may be a stray clipboard. */
+export function looksLikeItemText(itemText: string, lexicon: ParserLexicon = EN_LEXICON): boolean {
+  const { itemClass, rarity } = parseItemText(itemText, lexicon);
+  return itemClass !== null || rarity !== null;
+}

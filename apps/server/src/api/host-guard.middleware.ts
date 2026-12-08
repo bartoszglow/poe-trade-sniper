@@ -23,6 +23,12 @@ export class HostGuardMiddleware implements NestMiddleware {
     // Vite (http://localhost:5180) or the server-served bundle, never file://.
     // Requests WITHOUT an Origin (curl, same-origin navigation) stay allowed —
     // they are not a cross-site browser vector.
+    // A browser request without an Origin (an image tag pointed at us) still says
+    // where it comes from: only our own pages and direct navigation pass.
+    const fetchSite = request.headers['sec-fetch-site'];
+    if (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+      throw new ForbiddenException('this API serves localhost only');
+    }
     const origin = request.headers.origin;
     if (origin !== undefined) {
       let originHostname: string;

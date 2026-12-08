@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Inject, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Inject, Post } from '@nestjs/common';
 import { z } from 'zod';
 import type { PriceCheckDraft, PriceCheckHistoryEntry, PriceCheckResult } from '@poe-sniper/shared';
 import { parseOrBadRequest } from '../api/request-validation.js';
+import { detectLanguage, lexiconFor } from './item-language.js';
+import { looksLikeItemText } from './item-text-parser.js';
 import { PriceCheckHistoryService } from './price-check-history.service.js';
 import { PriceCheckService } from './price-check.service.js';
 
@@ -65,6 +67,10 @@ export class PriceCheckController {
   @Post('price-check')
   async check(@Body() body: unknown): Promise<PriceCheckResult> {
     const { itemText } = parseOrBadRequest(priceCheckSchema, body);
+    // The hotkey can hand us whatever was on the clipboard: never price or keep it.
+    if (!looksLikeItemText(itemText, lexiconFor(detectLanguage(itemText)))) {
+      throw new BadRequestException('not an item');
+    }
     const result = await this.priceCheck.check(itemText);
     this.history.record(result);
     return result;
