@@ -25,6 +25,8 @@ export class PollEngine implements DetectionEngine {
   private baselineAtMs = 0;
   /** Ids put off by the per-tick cap, to notice the ones that leave the page first. */
   private deferredIds: string[] = [];
+  /** When the last full round ran; null until one has. */
+  private roundAtMs: number | null = null;
   private context: EngineContext | null = null;
   private callbacks: EngineCallbacks | null = null;
   private running = false;
@@ -47,8 +49,18 @@ export class PollEngine implements DetectionEngine {
     this.baseline = context.coverSinceMs === undefined;
     this.baselineAtMs = context.coverSinceMs ?? 0;
     this.deferredIds = [];
+    this.roundAtMs = null;
     this.seenListingIds.clear();
     callbacks.onStatus('active', 'polling (live ws unavailable or not yet probed)');
+  }
+
+  /** True once a round has run and left nothing waiting for the next one. */
+  get isCaughtUp(): boolean {
+    return this.roundAtMs !== null && this.deferredIds.length === 0;
+  }
+
+  get lastRoundAtMs(): number | null {
+    return this.roundAtMs;
   }
 
   stop(): void {
@@ -89,7 +101,10 @@ export class PollEngine implements DetectionEngine {
       return;
     }
     this.reportFallenOff(execution.ids);
-    if (freshIds.length === 0) return;
+    if (freshIds.length === 0) {
+      this.roundAtMs = Date.now();
+      return;
+    }
 
     const idsToFetch = freshIds.slice(0, this.config.MAX_FRESH_IDS_PER_TICK);
     const { listings, unfetched, rejected } = await this.tradeApi.fetchListings(
@@ -108,6 +123,7 @@ export class PollEngine implements DetectionEngine {
     } else {
       this.deferredIds = overCap;
     }
+    this.roundAtMs = Date.now();
     if (this.running && rejected.length > 0) this.callbacks.onDropped(rejected.length);
     const newListings = listings.filter((listing) => this.isListedSinceBaseline(listing));
     if (this.running && newListings.length > 0) {

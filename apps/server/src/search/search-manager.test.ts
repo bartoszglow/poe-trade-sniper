@@ -573,7 +573,7 @@ describe('SearchManager', () => {
     }
   });
 
-  it('polls once more when a lost socket returns, even before a scheduler tick (#11)', async () => {
+  it('gives a returned socket one more scheduled round over the gap (#11)', async () => {
     const { manager, database, wsEngines, executeSearch } = createManager();
     try {
       await manager.add('AbCdEf123', {});
@@ -582,9 +582,13 @@ describe('SearchManager', () => {
 
       wsEngines[0]?.callbacks?.onStatus('degraded', 'ws-reconnecting');
       wsEngines[0]?.callbacks?.onStatus('active', 'reconnected');
-
-      expect(executeSearch).toHaveBeenCalledTimes(1);
       expect(manager.list()[0]?.engine).toBe('ws');
+
+      await manager.runSchedulerTick();
+      expect(executeSearch).toHaveBeenCalledTimes(1);
+      // Caught up: coverage goes and push alone serves the search again.
+      await manager.runSchedulerTick();
+      expect(executeSearch).toHaveBeenCalledTimes(1);
     } finally {
       manager.onApplicationShutdown();
       database.$client.close();

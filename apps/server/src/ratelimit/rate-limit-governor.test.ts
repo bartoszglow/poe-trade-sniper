@@ -278,4 +278,33 @@ describe('RateLimitGovernor', () => {
     await pending;
     expect(acquired).toBe(true);
   });
+
+  it('keeps a new pace for callers already queued (no burst into the cap)', async () => {
+    const governor = createGovernor(stubSettings(85));
+    const sentAt: number[] = [];
+    const start = Date.now();
+    const queued = Array.from({ length: 4 }, () =>
+      governor.acquire('fetch', 750).then(() => sentAt.push(Date.now() - start)),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    governor.noteResponse('fetch', 200, searchHeaders('12:4:60', '10:4:0')); // 2 left: 2 s apart
+    await vi.advanceTimersByTimeAsync(10_000);
+    await Promise.all(queued);
+    const gaps = sentAt.slice(1).map((time, index) => time - sentAt[index]!);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it('waits a running restriction once, not between every later request', async () => {
+    const governor = createGovernor();
+    governor.noteResponse('fetch', 200, searchHeaders('12:4:60', '1:4:30'));
+    const sentAt: number[] = [];
+    const start = Date.now();
+    const queued = [1, 2].map(() =>
+      governor.acquire('fetch', 750).then(() => sentAt.push(Date.now() - start)),
+    );
+    await vi.advanceTimersByTimeAsync(40_000);
+    await Promise.all(queued);
+    expect(sentAt[0]).toBeGreaterThanOrEqual(30_000);
+    expect(sentAt[1]! - sentAt[0]!).toBeLessThan(2_000);
+  });
 });

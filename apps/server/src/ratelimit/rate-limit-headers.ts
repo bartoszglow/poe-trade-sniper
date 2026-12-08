@@ -77,6 +77,8 @@ export function effectiveCap(ruleMaxHits: number, aggressivenessPercent: number)
 export interface RateLimitPace {
   /** Gap to leave before the next request under this policy. */
   waitMs: number;
+  /** The part of it that applies between every two requests (not a one-off lockout). */
+  spreadMs: number;
   /** The bucket that asks for it. */
   rule: RateLimitRule;
 }
@@ -92,17 +94,25 @@ export function paceFor(
   snapshot: RateLimitSnapshot,
   aggressivenessPercent: number,
 ): RateLimitPace | null {
-  let slowest: RateLimitPace | null = null;
+  let waitMs = 0;
+  let spreadMs = 0;
+  let slowestRule: RateLimitRule | null = null;
   for (let index = 0; index < snapshot.states.length; index += 1) {
     const state = snapshot.states[index];
     const rule = snapshot.rules[index];
     if (!state || !rule) continue;
-    let waitMs = state.restrictionSeconds * 1000;
+    let spread = 0;
     if (state.maxHits >= effectiveCap(rule.maxHits, aggressivenessPercent)) {
       const remaining = Math.max(1, rule.maxHits - state.maxHits);
-      waitMs = Math.max(waitMs, Math.ceil((rule.periodSeconds * 1000) / remaining));
+      spread = Math.ceil((rule.periodSeconds * 1000) / remaining);
     }
-    if (waitMs > 0 && (slowest === null || waitMs > slowest.waitMs)) slowest = { waitMs, rule };
+    const wait = Math.max(spread, state.restrictionSeconds * 1000);
+    spreadMs = Math.max(spreadMs, spread);
+    if (wait > waitMs) {
+      waitMs = wait;
+      slowestRule = rule;
+    }
   }
+  const slowest = slowestRule === null ? null : { waitMs, spreadMs, rule: slowestRule };
   return slowest;
 }

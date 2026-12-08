@@ -163,6 +163,8 @@ interface Watcher {
   wsConnected: boolean;
   /** When an open socket was lost; null while connected or never connected. */
   wsLostAtMs: number | null;
+  /** The socket is back but the poll still owes a round over the gap. */
+  catchUpOwed: boolean;
   /** True while ws is in the 1013 rate-limit backoff — surfaced to the operator
    *  even under poll coverage (poll normally owns the display). */
   wsRateLimited: boolean;
@@ -723,7 +725,10 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
    * unchanged) — only the displayed status is held.
    */
   private restartViaDrip(watcher: Watcher, preserveStatus = false): void {
+    const coveredTo =
+      (watcher.pollEngine as PollEngine | null)?.lastRoundAtMs ?? watcher.wsLostAtMs;
     this.stopEngines(watcher);
+    if (preserveStatus) watcher.wsLostAtMs = coveredTo;
     if (watcher.row.archivedAt !== null || !watcher.row.enabled) return;
     if (this.detectionPaused) {
       this.publishEngineStatus(watcher, 'paused', 'globally paused');
@@ -1133,7 +1138,6 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     }));
   }
 
-  /** Narrow read used by the TravelService's hit-event subscriber. */
   /** Auto-travel opted in AND the search is allowed to act right now. */
   isAutoTravelEnabled(searchId: string): boolean {
     const watcher = this.watchers.get(searchId);
@@ -1305,11 +1309,15 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
           watcher.row.enabled &&
           watcher.row.archivedAt === null &&
           watcher.pollEngine !== null &&
-          !watcher.wsConnected,
+          (!watcher.wsConnected || watcher.catchUpOwed),
       );
       if (pollWatchers.length === 0) return;
-      const watcher = pollWatchers[this.roundRobinIndex % pollWatchers.length]!;
-      this.roundRobinIndex = (this.roundRobinIndex + 1) % Math.max(pollWatchers.length, 1);
+      // A returned socket's gap goes first; otherwise round-robin.
+      let watcher = pollWatchers.find((candidate) => candidate.catchUpOwed);
+      if (!watcher) {
+        watcher = pollWatchers[this.roundRobinIndex % pollWatchers.length]!;
+        this.roundRobinIndex = (this.roundRobinIndex + 1) % Math.max(pollWatchers.length, 1);
+      }
       // Lingering-degraded fix (plan 43 throughput family): a transient tick
       // ERROR used to stick on the row forever because healthy ticks are
       // status-silent. Capture the pre-tick state — clearing must never erase a
@@ -1322,7 +1330,12 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         watcher.status === 'degraded' &&
         watcher.statusDetail === 'error';
       try {
-        await (watcher.pollEngine as PollEngine).tick();
+        const poll = watcher.pollEngine as PollEngine;
+        await poll.tick();
+        if (watcher.catchUpOwed && watcher.pollEngine === poll && poll.isCaughtUp) {
+          watcher.catchUpOwed = false;
+          this.stopPollCoverage(watcher);
+        }
         if (hadTransientError && watcher.statusDetail === 'error') {
           this.publishEngineStatus(watcher, 'active', 'polling (recovered)');
         }
@@ -1556,6 +1569,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       search: this.toRef(watcher.row),
       query,
       correlationId: watcher.correlationId,
+      ...(watcher.wsLostAtMs === null ? {} : { coverSinceMs: watcher.wsLostAtMs }),
     };
 
     watcher.wsConnected = false;
@@ -1604,8 +1618,10 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     if (status === 'active') {
       watcher.wsConnected = true;
       watcher.wsRateLimited = false;
-      if (watcher.wsLostAtMs === null) this.stopPollCoverage(watcher);
-      else this.catchUpThenStopPoll(watcher);
+      // The socket does not replay what was listed while it was away: coverage
+      // stays until the scheduler has given it one more round over the gap.
+      if (watcher.wsLostAtMs !== null && watcher.pollEngine) watcher.catchUpOwed = true;
+      else this.stopPollCoverage(watcher);
       watcher.wsLostAtMs = null;
       if (watcher.health.stickyDegraded) {
         // Sticky: a reconnect starts the stability countdown instead of an
@@ -1621,6 +1637,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     const wasRateLimited = watcher.wsRateLimited;
     if (watcher.wsConnected) watcher.wsLostAtMs = Date.now();
     watcher.wsConnected = false;
+    watcher.catchUpOwed = false;
     watcher.wsRateLimited = detail === WS_RATE_LIMITED_DETAIL;
     if (!watcher.pollEngine && watcher.row.enabled) {
       const { query } = applyPurchaseMode(watcher.row.filters, watcher.row.purchaseMode);
@@ -1690,26 +1707,6 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     });
   }
 
-  /**
-   * The socket is back, but it does not replay what was listed while it was away:
-   * one last poll round collects that before coverage goes.
-   */
-  private catchUpThenStopPoll(watcher: Watcher): void {
-    const poll = watcher.pollEngine as PollEngine | null;
-    if (!poll) return;
-    watcher.pollEngine = null;
-    poll
-      .tick()
-      .catch((error: unknown) =>
-        this.publishLog(
-          'warn',
-          `[${watcher.row.label}] catch-up after reconnect failed: ${errorMessage(error)}`,
-          watcher.correlationId,
-        ),
-      )
-      .finally(() => poll.stop());
-  }
-
   private stopPollCoverage(watcher: Watcher): void {
     watcher.pollEngine?.stop();
     watcher.pollEngine = null;
@@ -1722,6 +1719,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     watcher.pollEngine = null;
     watcher.wsConnected = false;
     watcher.wsLostAtMs = null;
+    watcher.catchUpOwed = false;
   }
 
   private recordMissed(watcher: Watcher, count: number): void {
@@ -2056,6 +2054,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       pollEngine: null,
       wsConnected: false,
       wsLostAtMs: null,
+      catchUpOwed: false,
       wsRateLimited: false,
       status: row.enabled && !archived ? 'pending' : 'stopped',
       statusDetail: archived ? 'archived' : row.enabled ? null : 'paused',

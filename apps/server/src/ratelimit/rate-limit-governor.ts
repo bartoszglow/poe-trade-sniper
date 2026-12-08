@@ -11,10 +11,15 @@ export interface GovernorStatus {
   policies: Record<string, RateLimitSnapshot>;
 }
 
+/** A waiting caller looks again this often: pace and holds change under it. */
+const RECHECK_MS = 1_000;
+
 interface PolicyBudget {
-  /** Next free slot for a new caller. */
-  nextSlotMs: number;
-  /** Nothing may be sent before this, reservations made earlier included. */
+  /** Callers take their turn behind this, one at a time. */
+  queue: Promise<void>;
+  /** When the last caller was let through. */
+  lastSentMs: number;
+  /** Nothing may be sent before this. */
   notBeforeMs: number;
   /** Gap the buckets currently ask for between two requests. */
   paceMs: number;
@@ -57,27 +62,52 @@ export class RateLimitGovernor {
   private budget(policyKey: string): PolicyBudget {
     let budget = this.budgets.get(policyKey);
     if (!budget) {
-      budget = { nextSlotMs: 0, notBeforeMs: 0, paceMs: 0, lockedUntilMs: 0 };
+      budget = {
+        queue: Promise.resolve(),
+        lastSentMs: Number.NEGATIVE_INFINITY,
+        notBeforeMs: 0,
+        paceMs: 0,
+        lockedUntilMs: 0,
+      };
       this.budgets.set(policyKey, budget);
     }
     return budget;
   }
 
-  /** Resolves when it is safe to fire a request under the given policy. */
-  async acquire(policyKey: string, minSpacingMs: number): Promise<void> {
+  /**
+   * Resolves when it is safe to fire a request under the given policy. Callers are
+   * served in order and nobody books a time ahead, so a new hold applies to all of
+   * them and a cleared one releases them.
+   */
+  acquire(policyKey: string, minSpacingMs: number): Promise<void> {
     const budget = this.budget(policyKey);
-    // Loop: a pause or a hold can arrive while we sleep for the slot.
+    const turn = budget.queue.then(() => this.waitForTurn(policyKey, budget, minSpacingMs));
+    budget.queue = turn;
+    return turn;
+  }
+
+  private async waitForTurn(
+    policyKey: string,
+    budget: PolicyBudget,
+    minSpacingMs: number,
+  ): Promise<void> {
+    let logged = false;
     for (;;) {
       const now = Date.now();
-      const slot = Math.max(now, this.globalPauseUntilMs, budget.notBeforeMs, budget.nextSlotMs);
-      budget.nextSlotMs = slot + Math.max(minSpacingMs, budget.paceMs);
-      const waitMs = slot - now;
-      if (waitMs <= 0) return;
+      const readyAt = Math.max(
+        this.globalPauseUntilMs,
+        budget.notBeforeMs,
+        budget.lastSentMs + Math.max(minSpacingMs, budget.paceMs),
+      );
+      if (readyAt <= now) {
+        budget.lastSentMs = now;
+        return;
+      }
       // Reaction-time instrumentation: a non-zero wait is spacing/pause latency on a
       // (possibly hot-path) call — surfacing it quantifies burst serialization.
-      this.logger.debug(`${policyKey}: waiting ${waitMs}ms for slot`);
-      await sleep(waitMs);
-      if (Date.now() >= Math.max(slot, this.globalPauseUntilMs, budget.notBeforeMs)) return;
+      if (!logged) this.logger.debug(`${policyKey}: waiting ${readyAt - now}ms for slot`);
+      logged = true;
+      await sleep(Math.min(readyAt - now, RECHECK_MS));
     }
   }
 
@@ -87,7 +117,9 @@ export class RateLimitGovernor {
     if (snapshot) {
       this.policySnapshots.set(policyKey, snapshot);
       const pace = paceFor(snapshot, this.aggressiveness());
-      this.budget(policyKey).paceMs = pace?.waitMs ?? 0;
+      // A running restriction is waited out once (the hold); only the near-cap
+      // spread is a gap to keep between later requests.
+      this.budget(policyKey).paceMs = pace?.spreadMs ?? 0;
       if (pace) {
         this.hold(policyKey, Date.now() + pace.waitMs);
         this.logger.warn(
@@ -108,8 +140,6 @@ export class RateLimitGovernor {
   private hold(policyKey: string, untilMs: number): void {
     const budget = this.budget(policyKey);
     budget.notBeforeMs = Math.max(budget.notBeforeMs, untilMs);
-    // Slots reserved before this are void; callers queue again from here.
-    budget.nextSlotMs = budget.notBeforeMs;
   }
 
   /** 429: this policy waits it out; the others step back briefly. */

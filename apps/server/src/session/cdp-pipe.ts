@@ -47,7 +47,12 @@ export class CdpPipe {
     const messages = this.buffer.split('\0');
     this.buffer = messages.pop() ?? '';
     for (const message of messages) {
-      const reply = JSON.parse(message) as CdpReply;
+      let reply: CdpReply;
+      try {
+        reply = JSON.parse(message) as CdpReply;
+      } catch {
+        continue; // a garbled frame must not crash the server
+      }
       if (reply.id === undefined) continue;
       this.waiting.get(reply.id)?.(reply);
       this.waiting.delete(reply.id);

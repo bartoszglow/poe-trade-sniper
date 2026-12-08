@@ -133,6 +133,8 @@ export class TravelService implements OnApplicationBootstrap, OnApplicationShutd
     searchId: string,
     listingId: string,
     offerKey: string,
+    /** Asked again after the re-resolve: an automatic retry may have been switched off. */
+    stillWanted: () => boolean = () => true,
   ): Promise<{ found: boolean }> {
     const search = this.searchManager.getSearchRef(searchId);
     if (!search) return { found: false };
@@ -170,6 +172,7 @@ export class TravelService implements OnApplicationBootstrap, OnApplicationShutd
       );
       return { found: false };
     }
+    if (!stillWanted()) return { found: true };
     this.enqueue({
       hideoutToken: listing.hideoutToken,
       search,
@@ -301,10 +304,13 @@ export class TravelService implements OnApplicationBootstrap, OnApplicationShutd
     if (!isRetryableTravelFailure(reason)) return;
     if (!request.offerKey) return;
     if (this.retrying) return;
+    if (!this.searchManager.isAutoTravelEnabled(request.search.searchId)) return;
     if (this.governor.minHeadroom(RETRY_POLICIES) < this.config.TRAVEL_RETRY_MIN_HEADROOM) return;
     this.retrying = true;
     try {
-      await this.retryTravel(request.search.searchId, request.listingId, request.offerKey);
+      await this.retryTravel(request.search.searchId, request.listingId, request.offerKey, () =>
+        this.searchManager.isAutoTravelEnabled(request.search.searchId),
+      );
     } catch (error) {
       // A retry failure must never escalate — the original failure already stands.
       this.logger.warn(`auto-travel retry failed: ${errorMessage(error)}`);

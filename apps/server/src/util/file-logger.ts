@@ -46,15 +46,15 @@ export class FileLogger extends ConsoleLogger {
 
   private write(level: string, message: unknown, rest: unknown[]): void {
     if (this.broken) return;
-    const parts = [message, ...rest].map((part) =>
-      typeof part === 'string' ? part : JSON.stringify(part),
-    );
     try {
+      const parts = [message, ...rest].map((part) =>
+        typeof part === 'string' ? part : JSON.stringify(part),
+      );
       const line = `${new Date().toISOString()} ${level} ${redactTokens(parts.join(' '))}`;
       appendRotating(this.filePath, line, this.maxBytes, this.generations);
-    } catch {
-      // Logging must never take the app down.
-      this.broken = true;
+    } catch (error) {
+      // Logging must never take the app down; the next line tries again.
+      super.warn(`log file write failed: ${String(error)}`);
     }
   }
 }
