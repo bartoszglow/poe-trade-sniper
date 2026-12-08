@@ -18,6 +18,8 @@ const readSchema = z.object({
   query: z.record(z.string(), z.unknown()),
   league: z.string().min(1),
   order: z.enum(['newest', 'oldest']).default('newest'),
+  /** Listing ids the caller already has: skipped, to spare the fetch budget. */
+  known: z.array(z.string()).max(5_000).default([]),
 });
 
 /** One trade search returns at most this many ids. */
@@ -34,7 +36,7 @@ export class ListingsController {
   @Post('listings/read')
   @HttpCode(HttpStatus.OK)
   async read(@Body() body: unknown): Promise<{ total: number; listings: ListingRow[] }> {
-    const { query, league, order } = parseOrBadRequest(readSchema, body);
+    const { query, league, order, known } = parseOrBadRequest(readSchema, body);
     let result;
     try {
       result = await this.tradeApi.searchAndFetch(
@@ -45,6 +47,7 @@ export class ListingsController {
           query: { query, sort: { indexed: order === 'newest' ? 'desc' : 'asc' } },
           limit: MAX_RESULTS,
           deferrable: true,
+          known,
         },
         randomUUID(),
       );

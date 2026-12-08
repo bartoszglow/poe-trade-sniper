@@ -100,6 +100,12 @@ export const HTTP_FETCH = Symbol('HTTP_FETCH');
 /** /api/trade2/fetch hard cap per call (api-notes, verified 2026-06-11). */
 const FETCH_IDS_PER_CALL = 10;
 
+/**
+ * Gap between fetches of work that can wait: the fetch budget is shared with live
+ * hits, and its short rule allows 16 in 12 s (api-notes 2026-12-08).
+ */
+const DEFERRABLE_FETCH_SPACING_MS = 2_000;
+
 /** Rate-limit policy keys — search/fetch/whisper/account budgets are separate. */
 const POLICY_SEARCH = 'search';
 const POLICY_FETCH = 'fetch';
@@ -431,10 +437,22 @@ export class TradeApiClient {
       query,
       limit,
       deferrable = false,
-    }: { realm: string; league: string; query: unknown; limit: number; deferrable?: boolean },
+      known = [],
+    }: {
+      realm: string;
+      league: string;
+      query: unknown;
+      limit: number;
+      deferrable?: boolean;
+      /** Result ids the caller already holds; they are not fetched again. */
+      known?: readonly string[];
+    },
     correlationId: string,
   ): Promise<{ entries: unknown[]; total: number; rateLimited: boolean }> {
     const limited = { entries: [], total: 0, rateLimited: true };
+    const spacingMs = deferrable
+      ? Math.max(this.config.FETCH_SPACING_MS, DEFERRABLE_FETCH_SPACING_MS)
+      : this.config.FETCH_SPACING_MS;
     if (deferrable && !(await this.waitForGuardRoom())) return limited;
     const searchUrl = `${this.config.POE_BASE_URL}/api/trade2/search/${realm}/${encodeURIComponent(league)}`;
     const searchResponse = await this.request(
@@ -460,7 +478,8 @@ export class TradeApiClient {
       result?: string[];
       total?: number;
     };
-    const ids = (searchPayload.result ?? []).slice(0, limit);
+    const skipped = new Set(known);
+    const ids = (searchPayload.result ?? []).slice(0, limit).filter((id) => !skipped.has(id));
     if (ids.length === 0 || !searchPayload.id) {
       return { entries: [], total: searchPayload.total ?? 0, rateLimited: false };
     }
@@ -473,7 +492,7 @@ export class TradeApiClient {
       const fetchUrl = `${this.config.POE_BASE_URL}/api/trade2/fetch/${chunk.join(',')}?query=${searchPayload.id}&realm=${realm}`;
       const fetchResponse = await this.request(
         POLICY_FETCH,
-        this.config.FETCH_SPACING_MS,
+        spacingMs,
         fetchUrl,
         {},
         correlationId,

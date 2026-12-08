@@ -41,6 +41,7 @@ describe('ListingsController', () => {
     expect(searchAndFetch.mock.calls[0]?.[1]).toMatchObject({
       query: { query: { x: 1 }, sort: { indexed: 'asc' } },
       deferrable: true,
+      known: [],
     });
   });
 
