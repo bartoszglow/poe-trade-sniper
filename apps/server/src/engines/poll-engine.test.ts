@@ -132,6 +132,35 @@ describe('PollEngine', () => {
     expect(onListings).toHaveBeenCalledTimes(1);
   });
 
+  it('covering a lost socket, reports what was listed since it went (#11)', async () => {
+    const { engine, tradeApi, onListings } = createEngine([['gap', 'old']]);
+    engine.start(
+      { ...CONTEXT, coverSinceMs: Date.now() },
+      {
+        onListings,
+        onStatus: vi.fn(),
+        onDropped: vi.fn(),
+      },
+    );
+    vi.mocked(tradeApi.fetchListings).mockResolvedValue(
+      fetched([
+        { ...listingFor('gap'), listedAt: new Date().toISOString() },
+        { ...listingFor('old'), listedAt: new Date(Date.now() - 3_600_000).toISOString() },
+      ]),
+    );
+    await engine.tick();
+    const emitted = onListings.mock.calls[0]?.[0] as Listing[];
+    expect(emitted.map((listing) => listing.listingId)).toEqual(['gap']);
+  });
+
+  it('counts put-off ids that leave the page before their turn (#11)', async () => {
+    const { engine, onDropped } = createEngine([[], ['a', 'b', 'c', 'd', 'e'], ['x', 'a']]);
+    await engine.tick();
+    await engine.tick();
+    await engine.tick();
+    expect(onDropped).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
   it('reports degraded and skips the round on a 429', async () => {
     const tradeApi: PollTradeApi = {
       executeSearch: vi.fn(() => Promise.resolve({ ids: [], total: 0, rateLimited: true })),

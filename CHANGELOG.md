@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rate limits are respected on every bucket, without hours-long standstills.**
   Near a limit the app now spaces requests out, a lockout on searches no longer
   freezes travel for as long, and the status bar says when it is waiting.
+- **Listings posted while the live socket was reconnecting now alert.** Polling
+  searches from the moment the socket was lost and runs one last round when it
+  returns. A failed history write no longer swallows the alert, and listings that
+  cannot be delivered are counted as missed.
 - **Travel no longer fires at the wrong moment.** Queued travels stop when a Buy
   starts or auto-travel is switched off, and a Buy click that failed no longer
   carries over to a later Travel.

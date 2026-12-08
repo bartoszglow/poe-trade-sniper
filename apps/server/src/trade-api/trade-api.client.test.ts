@@ -166,6 +166,17 @@ describe('TradeApiClient', () => {
     }
   });
 
+  it('reports an answer made only of nulls (#11)', async () => {
+    const fetchStub = vi.fn(() => Promise.resolve(jsonResponse({ result: [null, null] })));
+    const { client, database } = createClient(fetchStub);
+    try {
+      const outcome = await client.fetchListings(SEARCH, ['a', 'b'], 'cid');
+      expect(outcome.rejected).toEqual(['a', 'b']);
+    } finally {
+      database.$client.close();
+    }
+  });
+
   it('probeMyAccount: 200 = logged in, redirect = guest; result lands in session status', async () => {
     const loggedIn = vi.fn(() => Promise.resolve(new Response('', { status: 200 })));
     const first = createClient(loggedIn);

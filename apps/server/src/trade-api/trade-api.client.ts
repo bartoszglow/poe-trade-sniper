@@ -240,8 +240,16 @@ export class TradeApiClient {
         outcome.unfetched.push(...batch);
         continue;
       }
+      const entries = payload.result ?? [];
+      // Some nulls are listings that sold meanwhile. ALL null is also what GGG sends
+      // for a query it does not accept, so it is reported (api-notes 2026-07-05).
+      if (entries.length > 0 && entries.every((entry) => entry === null)) {
+        this.logger.warn(`[${correlationId}] fetch returned no listing for ${batch.length} key(s)`);
+        outcome.rejected.push(...batch);
+        continue;
+      }
       const detectedAt = new Date().toISOString();
-      for (const entry of payload.result ?? []) {
+      for (const entry of entries) {
         if (entry === null) continue;
         // One malformed listing from the undocumented GGG payload must never
         // take down detection — log the offender (id only, no body) and skip.

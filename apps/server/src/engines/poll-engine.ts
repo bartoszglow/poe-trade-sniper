@@ -23,6 +23,8 @@ export class PollEngine implements DetectionEngine {
   private readonly seenListingIds = new Set<string>();
   private baseline = true;
   private baselineAtMs = 0;
+  /** Ids put off by the per-tick cap, to notice the ones that leave the page first. */
+  private deferredIds: string[] = [];
   private context: EngineContext | null = null;
   private callbacks: EngineCallbacks | null = null;
   private running = false;
@@ -40,7 +42,11 @@ export class PollEngine implements DetectionEngine {
     this.context = context;
     this.callbacks = callbacks;
     this.running = true;
-    this.baseline = true;
+    // Covering for a lost socket: no baseline round, or whatever was listed during
+    // the gap would be marked seen without ever being reported.
+    this.baseline = context.coverSinceMs === undefined;
+    this.baselineAtMs = context.coverSinceMs ?? 0;
+    this.deferredIds = [];
     this.seenListingIds.clear();
     callbacks.onStatus('active', 'polling (live ws unavailable or not yet probed)');
   }
@@ -82,6 +88,7 @@ export class PollEngine implements DetectionEngine {
       this.callbacks.onStatus('active', `baseline: ${execution.ids.length} listings marked seen`);
       return;
     }
+    this.reportFallenOff(execution.ids);
     if (freshIds.length === 0) return;
 
     const idsToFetch = freshIds.slice(0, this.config.MAX_FRESH_IDS_PER_TICK);
@@ -94,6 +101,13 @@ export class PollEngine implements DetectionEngine {
     // are picked up by a later tick.
     const pending = new Set(unfetched);
     this.markSeen(idsToFetch.filter((listingId) => !pending.has(listingId)));
+    const overCap = freshIds.slice(idsToFetch.length);
+    // Newest first: once a listing predates the cut-off, so does everything after it.
+    if (listings.some((listing) => !this.isListedSinceBaseline(listing))) {
+      this.markSeen(overCap);
+    } else {
+      this.deferredIds = overCap;
+    }
     if (this.running && rejected.length > 0) this.callbacks.onDropped(rejected.length);
     const newListings = listings.filter((listing) => this.isListedSinceBaseline(listing));
     if (this.running && newListings.length > 0) {
@@ -111,6 +125,13 @@ export class PollEngine implements DetectionEngine {
     const listedAtMs = Date.parse(listing.listedAt ?? '');
     if (Number.isNaN(listedAtMs)) return true;
     return listedAtMs >= this.baselineAtMs - this.config.POLL_LISTING_AGE_SLACK_MS;
+  }
+
+  private reportFallenOff(pageIds: string[]): void {
+    const onPage = new Set(pageIds);
+    const gone = this.deferredIds.filter((listingId) => !onPage.has(listingId));
+    this.deferredIds = [];
+    if (gone.length > 0) this.callbacks?.onDropped(gone.length);
   }
 
   private markSeen(listingIds: string[]): void {

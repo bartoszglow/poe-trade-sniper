@@ -573,6 +573,24 @@ describe('SearchManager', () => {
     }
   });
 
+  it('polls once more when a lost socket returns, even before a scheduler tick (#11)', async () => {
+    const { manager, database, wsEngines, executeSearch } = createManager();
+    try {
+      await manager.add('AbCdEf123', {});
+      wsEngines[0]?.callbacks?.onStatus('active', 'connected');
+      executeSearch.mockClear();
+
+      wsEngines[0]?.callbacks?.onStatus('degraded', 'ws-reconnecting');
+      wsEngines[0]?.callbacks?.onStatus('active', 'reconnected');
+
+      expect(executeSearch).toHaveBeenCalledTimes(1);
+      expect(manager.list()[0]?.engine).toBe('ws');
+    } finally {
+      manager.onApplicationShutdown();
+      database.$client.close();
+    }
+  });
+
   it('runs one persistent ws engine per search (a socket per browser-tab)', async () => {
     const { manager, database, wsEngines } = createManager();
     try {

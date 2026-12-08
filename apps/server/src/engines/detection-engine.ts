@@ -7,6 +7,8 @@ export interface EngineContext {
   query: unknown;
   /** Threads this search's detection through the logs. */
   correlationId: string;
+  /** Set when covering for a lost live socket: when it was lost. */
+  coverSinceMs?: number;
 }
 
 export interface EngineCallbacks {

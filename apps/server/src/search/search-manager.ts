@@ -161,6 +161,8 @@ interface Watcher {
   pollEngine: DetectionEngine | null;
   /** True while the ws socket is open — gates poll coverage and the display kind. */
   wsConnected: boolean;
+  /** When an open socket was lost; null while connected or never connected. */
+  wsLostAtMs: number | null;
   /** True while ws is in the 1013 rate-limit backoff — surfaced to the operator
    *  even under poll coverage (poll normally owns the display). */
   wsRateLimited: boolean;
@@ -1596,7 +1598,9 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     if (status === 'active') {
       watcher.wsConnected = true;
       watcher.wsRateLimited = false;
-      this.stopPollCoverage(watcher);
+      if (watcher.wsLostAtMs === null) this.stopPollCoverage(watcher);
+      else this.catchUpThenStopPoll(watcher);
+      watcher.wsLostAtMs = null;
       if (watcher.health.stickyDegraded) {
         // Sticky: a reconnect starts the stability countdown instead of an
         // instant 'active' — the flap-free window is what clears the flag
@@ -1609,6 +1613,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     }
     // connecting / degraded — ws is not serving; poll must cover the gap.
     const wasRateLimited = watcher.wsRateLimited;
+    if (watcher.wsConnected) watcher.wsLostAtMs = Date.now();
     watcher.wsConnected = false;
     watcher.wsRateLimited = detail === WS_RATE_LIMITED_DETAIL;
     if (!watcher.pollEngine && watcher.row.enabled) {
@@ -1617,6 +1622,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         search: this.toRef(watcher.row),
         query,
         correlationId: watcher.correlationId,
+        ...(watcher.wsLostAtMs === null ? {} : { coverSinceMs: watcher.wsLostAtMs }),
       });
     }
     if (status === 'degraded') {
@@ -1678,6 +1684,26 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     });
   }
 
+  /**
+   * The socket is back, but it does not replay what was listed while it was away:
+   * one last poll round collects that before coverage goes.
+   */
+  private catchUpThenStopPoll(watcher: Watcher): void {
+    const poll = watcher.pollEngine as PollEngine | null;
+    if (!poll) return;
+    watcher.pollEngine = null;
+    poll
+      .tick()
+      .catch((error: unknown) =>
+        this.publishLog(
+          'warn',
+          `[${watcher.row.label}] catch-up after reconnect failed: ${errorMessage(error)}`,
+          watcher.correlationId,
+        ),
+      )
+      .finally(() => poll.stop());
+  }
+
   private stopPollCoverage(watcher: Watcher): void {
     watcher.pollEngine?.stop();
     watcher.pollEngine = null;
@@ -1689,6 +1715,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     watcher.pollEngine?.stop();
     watcher.pollEngine = null;
     watcher.wsConnected = false;
+    watcher.wsLostAtMs = null;
   }
 
   private recordMissed(watcher: Watcher, count: number): void {
@@ -1723,23 +1750,32 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       const decorations = new Map(
         fresh.map((listing) => [listing.listingId, this.hitDecorators.decorate(listing)]),
       );
-      this.database.transaction((tx) => {
-        for (const listing of fresh) {
-          tx.insert(hits)
-            .values({
-              searchId: listing.searchId,
-              listingId: listing.listingId,
-              itemName: listing.itemName,
-              price: listing.price,
-              seller: listing.seller ?? '',
-              item: listing.item,
-              detectedAt: listing.detectedAt,
-              deal: decorations.get(listing.listingId)?.hitColumns?.deal ?? null,
-            })
-            .run();
-        }
-      });
-      // Bookkeeping + domain events only after the writes commit.
+      try {
+        this.database.transaction((tx) => {
+          for (const listing of fresh) {
+            tx.insert(hits)
+              .values({
+                searchId: listing.searchId,
+                listingId: listing.listingId,
+                itemName: listing.itemName,
+                price: listing.price,
+                seller: listing.seller ?? '',
+                item: listing.item,
+                detectedAt: listing.detectedAt,
+                deal: decorations.get(listing.listingId)?.hitColumns?.deal ?? null,
+              })
+              .run();
+          }
+        });
+      } catch (error) {
+        // The alert matters more than the history row: report the failure, carry on.
+        this.publishLog(
+          'error',
+          `could not store ${fresh.length} hit(s): ${errorMessage(error)}`,
+          watcher.correlationId,
+        );
+      }
+      // Bookkeeping + domain events only after the write was attempted.
       this.everReceivedHit = true;
       for (const listing of fresh) {
         watcher.hitCount += 1;
@@ -2013,6 +2049,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       wsEngine: null,
       pollEngine: null,
       wsConnected: false,
+      wsLostAtMs: null,
       wsRateLimited: false,
       status: row.enabled && !archived ? 'pending' : 'stopped',
       statusDetail: archived ? 'archived' : row.enabled ? null : 'paused',
