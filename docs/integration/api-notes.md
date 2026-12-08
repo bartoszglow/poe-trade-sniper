@@ -359,6 +359,12 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
 - The live websocket accepts such ids: three of three connected (2026-12-08, Standard).
 - `TODO(verify)`: whether short slugs are still issued anywhere and still resolve.
 
+## Website character list has no PoE2 realm (2026-12-08)
+
+- `GET /character-window/get-characters?accountName=<name>&realm=poe2` (from the logged-in
+  profile page) → 200 with the **PoE1** characters (`realm: "pc"`): the parameter is ignored.
+  The profile page's realm selector offers only PoE 1.
+
 ## Adding entries
 
 New discovery → add a row/bullet **with date + how it was observed** in the
