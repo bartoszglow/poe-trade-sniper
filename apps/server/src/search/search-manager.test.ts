@@ -1391,10 +1391,18 @@ describe('SearchManager', () => {
         const enginesAfterAttempt = wsEngines.length;
         expect(manager.list()[0]!.status).toBe('degraded');
 
-        // Rung 1 elapses with attempts >= max -> HALTED, engines stopped.
+        // Rung 1 elapses with attempts >= max -> HALTED: no socket, poll still covers.
         vi.setSystemTime(Date.now() + 600_001);
         await manager.runSchedulerTick();
         expect(manager.list()[0]!.status).toBe('halted');
+        expect(manager.list()[0]!.engine).toBe('poll');
+        // A global pause stops the cover; resuming brings it back, still halted.
+        manager.setDetectionPaused(true);
+        expect(manager.list()[0]!.engine).toBeNull();
+        manager.setDetectionPaused(false);
+        await manager.runSchedulerTick();
+        expect(manager.list()[0]!.status).toBe('halted');
+        expect(manager.list()[0]!.engine).toBe('poll');
         // No further ticks restart it - halted waits for the operator.
         vi.setSystemTime(Date.now() + 3_600_000);
         await manager.runSchedulerTick();

@@ -1300,6 +1300,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       if (this.detectionPaused) return;
       this.startPendingWatchers();
       this.sweepStickyDegraded();
+      this.coverHalted();
 
       // Poll only the watchers whose ws is NOT currently connected — i.e. cover
       // the reconnect gap. When ws is up, the search is served by push and is
@@ -1402,7 +1403,9 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
           health.lastDetail !== WS_RATE_LIMITED_DETAIL
         ) {
           health.halted = true;
-          this.stopEngines(watcher);
+          // Only the live socket is given up on; poll coverage stays (coverHalted).
+          watcher.wsEngine?.stop();
+          watcher.wsEngine = null;
           this.publishEngineStatus(watcher, 'halted', health.lastDetail);
           this.logger.warn(
             `[${watcher.correlationId}] search ${watcher.row.id} HALTED after ${health.recoveryAttempts} recovery attempts (${health.lastDetail ?? '?'})`,
@@ -1421,6 +1424,22 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
           `[${watcher.correlationId}] sticky-degraded sweep failed for ${watcher.row.id}: ${errorMessage(error)}`,
         );
       }
+    }
+  }
+
+  /**
+   * A halted search has no live socket but keeps detecting by poll — a long outage
+   * must not leave it deaf. One place restores that cover after any pause or gate.
+   */
+  private coverHalted(): void {
+    for (const watcher of this.watchers.values()) {
+      if (!watcher.health.halted || watcher.pollEngine || !this.isEligibleToRun(watcher)) continue;
+      const { query } = applyPurchaseMode(watcher.row.filters, watcher.row.purchaseMode);
+      this.startPollCoverage(watcher, {
+        search: this.toRef(watcher.row),
+        query,
+        correlationId: watcher.correlationId,
+      });
     }
   }
 

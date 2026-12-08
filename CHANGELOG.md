@@ -21,8 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   searches from the moment the socket was lost and runs one last round when it
   returns. A failed history write no longer swallows the alert, and listings that
   cannot be delivered are counted as missed.
-- **A long live outage no longer ends with every search halted.** While the trade
-  site is asking clients to wait, searches keep polling and keep retrying.
+- **A long live outage no longer leaves searches deaf.** While the trade site is
+  asking clients to wait, searches keep retrying; and one whose live connection is
+  given up on ("halted") still detects by polling.
 - **Deal watches no longer rely on a signal the new search ids never give.**
 - **The app now keeps its own log file** (`app.log`, next to the network log, a few
   rotations deep, without tokens), so a halt or a guard trip can be read afterwards.

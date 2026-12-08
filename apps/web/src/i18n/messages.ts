@@ -178,7 +178,7 @@ export const EN = {
     'live connection unstable (repeated drops) — auto-restarting; detecting via poll',
   'engineStatus.halted': 'halted',
   'engineStatusDesc.halted':
-    'Auto-recovery gave up after repeated failures — detection is OFF for this search until you restart it (Restart detection in the panel, or toggle it off and on).',
+    'Auto-recovery gave up on the live connection — this search now detects by polling only (slower) until you restart it (Restart detection in the panel, or toggle it off and on).',
   'engineDetail.rateLimited': 'rate-limited — the governor is pausing requests',
   'engineDetail.error': 'engine error — see the Network view for details',
   'searches.degradedFor': 'degraded for {time}',
@@ -845,7 +845,7 @@ export const PL: Record<MessageKey, string> = {
     'niestabilne połączenie live (powtarzające się zerwania) — automatyczne restarty; wykrywam przez poll',
   'engineStatus.halted': 'zatrzymany po awarii',
   'engineStatusDesc.halted':
-    'Automatyczne przywracanie poddało się po kolejnych niepowodzeniach — wykrywanie dla tego wyszukiwania jest WYŁĄCZONE, dopóki go nie zrestartujesz (Zrestartuj wykrywanie w panelu albo przełącz toggle off/on).',
+    'Nie udało się przywrócić połączenia live — to wyszukiwanie wykrywa teraz tylko przez poll (wolniej), dopóki go nie zrestartujesz (Zrestartuj wykrywanie w panelu albo przełącz toggle off/on).',
   'engineDetail.rateLimited': 'limit żądań — regulator wstrzymuje zapytania',
   'engineDetail.error': 'błąd silnika — szczegóły w widoku Sieć',
   'searches.degradedFor': 'problem od {time}',
