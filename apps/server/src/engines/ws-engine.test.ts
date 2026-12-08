@@ -35,7 +35,7 @@ describe('WsEngine bursts', () => {
       config,
       { fetchListings },
       () => null,
-      { allowWsConnect: () => true, hasHttpHeadroom: () => true },
+      { allowWsConnect: () => true, wsConnectDelayMs: () => 0, hasHttpHeadroom: () => true },
       { record: vi.fn() },
     );
     const internal = engine as unknown as WsEngineInternals;
@@ -65,7 +65,7 @@ describe('WsEngine bursts', () => {
       loadConfig({ LIVE_FETCH_HOLD_MS: '10' }),
       { fetchListings },
       () => null,
-      { allowWsConnect: () => true, hasHttpHeadroom: () => headroom },
+      { allowWsConnect: () => true, wsConnectDelayMs: () => 0, hasHttpHeadroom: () => headroom },
       { record: vi.fn() },
     );
     const internal = engine as unknown as WsEngineInternals;
@@ -88,7 +88,7 @@ describe('WsEngine bursts', () => {
       loadConfig({ LIVE_FETCH_HOLD_MS: '10', LIVE_FETCH_MAX_ATTEMPTS: '2' }),
       { fetchListings },
       () => null,
-      { allowWsConnect: () => true, hasHttpHeadroom: () => true },
+      { allowWsConnect: () => true, wsConnectDelayMs: () => 0, hasHttpHeadroom: () => true },
       { record: vi.fn() },
     );
     const internal = engine as unknown as WsEngineInternals;
@@ -100,5 +100,32 @@ describe('WsEngine bursts', () => {
 
     await vi.waitFor(() => expect(onDropped).toHaveBeenCalledExactlyOnceWith(1));
     expect(fetchListings).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('WsEngine connect pacing', () => {
+  it('waits when the guard asks it to, without spending a connect or reporting a drop', () => {
+    vi.useFakeTimers();
+    const allowWsConnect = vi.fn(() => true);
+    const wsConnectDelayMs = vi.fn(() => 5_000);
+    const engine = new WsEngine(
+      loadConfig({}),
+      { fetchListings: vi.fn() },
+      () => ({ cookies: {}, userAgent: 'ua', capturedAt: '' }),
+      { allowWsConnect, wsConnectDelayMs, hasHttpHeadroom: () => true },
+      { record: vi.fn() },
+    );
+    const onStatus = vi.fn();
+    engine.start(
+      { search: SEARCH, query: {}, correlationId: 'cid' },
+      { onListings: vi.fn(), onStatus, onDropped: vi.fn() },
+    );
+
+    expect(onStatus).toHaveBeenLastCalledWith('connecting', null);
+    vi.advanceTimersByTime(7_000);
+    expect(wsConnectDelayMs).toHaveBeenCalledTimes(2);
+    expect(allowWsConnect).not.toHaveBeenCalled();
+    engine.stop();
+    vi.useRealTimers();
   });
 });

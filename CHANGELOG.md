@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   queued behind the first one vanished without a trace.
 - **Old listings no longer show up as new** while the app is polling because the
   live socket dropped.
+- **The safety guard no longer trips when the trade site drops many connections at
+  once** (such as its daily restart). Reconnects now queue at a safe rate, with
+  polling covering the searches that are still waiting.
 - **A failed or rate-limited fetch no longer loses listings.** They are tried
   again, bursts larger than one round are finished in the next ones, and whatever
   still cannot be fetched is shown on the search row as missed.

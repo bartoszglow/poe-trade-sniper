@@ -74,6 +74,32 @@ export class OutboundGuard {
     return this.status().httpInLastMinute < ceiling;
   }
 
+  /**
+   * How long a socket should wait before connecting; 0 = go now. A reconnect can
+   * always wait, so a mass drop is drained at a safe rate instead of tripping the
+   * watchdog, which then only fires on code that skips this question.
+   */
+  wsConnectDelayMs(): number {
+    // Let allowWsConnect give the refusal while tripped.
+    if (this.tripped) return 0;
+    const now = Date.now();
+    const recent = this.wsConnectTimestamps.filter((at) => at > now - WINDOW_MS);
+    const budget = Math.max(
+      1,
+      Math.floor(
+        this.config.GUARD_MAX_WS_CONNECTS_PER_MINUTE * this.config.GUARD_DEFERRABLE_WS_SHARE,
+      ),
+    );
+    const last = recent.at(-1);
+    const spacingWait = last === undefined ? 0 : last + this.config.WS_CONNECT_MIN_SPACING_MS - now;
+    const oldestInBudget = recent.at(-budget);
+    const budgetWait =
+      recent.length < budget || oldestInBudget === undefined
+        ? 0
+        : oldestInBudget + WINDOW_MS + 1 - now;
+    return Math.max(0, spacingWait, budgetWait);
+  }
+
   /** Gate for every ws connection attempt (probes included). */
   allowWsConnect(detail: string): boolean {
     return this.allow(

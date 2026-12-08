@@ -279,6 +279,10 @@ export const envSchema = z.object({
   GUARD_MAX_HTTP_PER_MINUTE: z.coerce.number().int().min(10).default(90),
   /** Hard ceiling on ws connection attempts per rolling minute (all searches). */
   GUARD_MAX_WS_CONNECTS_PER_MINUTE: z.coerce.number().int().min(2).default(12),
+  /** Share of the ws ceiling that paced (re)connects may fill. */
+  GUARD_DEFERRABLE_WS_SHARE: z.coerce.number().min(0.1).max(1).default(0.8),
+  /** Smallest gap between two ws connects. */
+  WS_CONNECT_MIN_SPACING_MS: z.coerce.number().int().min(0).default(1_000),
 
   // --- desktop: focus the game window after an auto-travel ---
   /**

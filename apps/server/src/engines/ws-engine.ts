@@ -38,6 +38,7 @@ export const WS_RATE_LIMITED_DETAIL: EngineStatusDetailCode = 'ws-rate-limited';
 /** The slice of the safety guard the engine needs (kept narrow for tests). */
 export interface WsConnectGate {
   allowWsConnect(detail: string): boolean;
+  wsConnectDelayMs(): number;
   hasHttpHeadroom(): boolean;
 }
 
@@ -120,6 +121,15 @@ export class WsEngine implements DetectionEngine {
       this.callbacks.onStatus('degraded', 'no-session');
       this.recordWs('ws-closed', null, 'no session — retrying');
       this.scheduleReconnect(this.config.WS_RECONNECT_LADDER_MS[0] ?? 1_000);
+      return;
+    }
+    const waitMs = this.connectGate.wsConnectDelayMs();
+    if (waitMs > 0) {
+      // 'connecting', not 'degraded': queueing is not a drop, but poll must cover it.
+      this.callbacks.onStatus('connecting', null);
+      this.scheduleReconnect(
+        waitMs + Math.floor(Math.random() * waitMs * this.config.WS_RECONNECT_JITTER_RATIO),
+      );
       return;
     }
     if (!this.connectGate.allowWsConnect(this.context.search.searchId)) {

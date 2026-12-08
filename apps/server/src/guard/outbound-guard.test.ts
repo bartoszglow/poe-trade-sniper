@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type AppSettings, DEFAULT_APP_SETTINGS, type DomainEvent } from '@poe-sniper/shared';
 import { loadConfig } from '../config/env.js';
 import { RealtimeBus } from '../events/realtime-bus.js';
@@ -95,5 +95,33 @@ describe('OutboundGuard', () => {
       'tripped',
       'reset',
     ]);
+  });
+});
+
+describe('OutboundGuard.wsConnectDelayMs', () => {
+  it('drains a mass reconnect without ever tripping (#8)', () => {
+    vi.useFakeTimers();
+    const { guard } = createGuard(100, 12);
+    let waiting = 30;
+    let elapsedMs = 0;
+    while (waiting > 0 && elapsedMs < 600_000) {
+      const delayMs = guard.wsConnectDelayMs();
+      if (delayMs === 0) {
+        expect(guard.allowWsConnect('reconnect')).toBe(true);
+        waiting -= 1;
+      } else {
+        vi.advanceTimersByTime(delayMs);
+        elapsedMs += delayMs;
+      }
+    }
+    expect(waiting).toBe(0);
+    expect(guard.tripped).toBe(false);
+    expect(elapsedMs).toBeGreaterThan(180_000); // 30 sockets at 9 per minute
+    vi.useRealTimers();
+  });
+
+  it('lets a lone reconnect through at once', () => {
+    const { guard } = createGuard(100, 12);
+    expect(guard.wsConnectDelayMs()).toBe(0);
   });
 });
