@@ -34,8 +34,10 @@ describe('ListingsController', () => {
         y: 2,
         price: null,
         indexedAt: '2026-12-08T00:00:00Z',
+        item: answer.listings[0]?.item,
       },
     ]);
+    expect(answer.listings[0]?.item).not.toBeNull();
     expect(searchAndFetch.mock.calls[0]?.[1]).toMatchObject({
       query: { query: { x: 1 }, sort: { indexed: 'asc' } },
       deferrable: true,

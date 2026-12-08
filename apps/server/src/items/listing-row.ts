@@ -1,3 +1,6 @@
+import type { ItemDetail } from '@poe-sniper/shared';
+import { normalizeItemDetail } from './item-normalizer.js';
+
 /**
  * One /api/trade2/fetch entry as a row of "what is listed, how many, and where":
  * what an inventory of one's own public tabs needs, and nothing that could be
@@ -14,6 +17,8 @@ export interface ListingRow {
   y: number | null;
   price: { amount: number; currency: string } | null;
   indexedAt: string | null;
+  /** Mods and properties, the same shape detection stores. */
+  item: ItemDetail | null;
 }
 
 export function toListingRow(entry: unknown): ListingRow {
@@ -37,5 +42,6 @@ export function toListingRow(entry: unknown): ListingRow {
     y: record.listing?.stash?.y ?? null,
     price: price?.amount != null ? { amount: price.amount, currency: price.currency ?? '?' } : null,
     indexedAt: record.listing?.indexed ?? null,
+    item: normalizeItemDetail(record.item),
   };
 }
