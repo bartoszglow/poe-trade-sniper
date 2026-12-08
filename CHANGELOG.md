@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A rate-limit lockout is remembered across a restart**, so the app no longer walks back
+  into it.
 - **Listings are no longer lost when several arrive at once.** The live socket's
   tokens were joined into one request, which the trade site rejects, so everything
   queued behind the first one vanished without a trace.

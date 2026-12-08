@@ -1,7 +1,8 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { clampAggressiveness } from '@poe-sniper/shared';
 import { APP_CONFIG, type AppConfig } from '../config/env.js';
 import { AppSettingsService } from '../settings/app-settings.service.js';
+import { LockoutStore, type Lockouts } from './lockout-store.js';
 import { paceFor, parseRateLimitHeaders, type RateLimitSnapshot } from './rate-limit-headers.js';
 
 export interface GovernorStatus {
@@ -50,7 +51,31 @@ export class RateLimitGovernor {
   constructor(
     @Inject(AppSettingsService) private readonly settings: AppSettingsService,
     @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, 'RATE_LIMIT_COOLDOWN_MS'>,
-  ) {}
+    @Optional()
+    @Inject(LockoutStore)
+    private readonly store: Pick<LockoutStore, 'load' | 'save'> | null = null,
+  ) {
+    this.restoreLockouts();
+  }
+
+  /** A lockout outlives the process on GGG's side, so it must here too. */
+  private restoreLockouts(): void {
+    for (const [policyKey, until] of Object.entries(this.store?.load() ?? {})) {
+      if (!Number.isFinite(until) || until <= Date.now()) continue;
+      this.hold(policyKey, until);
+      this.budget(policyKey).lockedUntilMs = until;
+      const seconds = Math.ceil((until - Date.now()) / 1000);
+      this.logger.warn(`${policyKey}: still rate-limited for ${seconds}s`);
+    }
+  }
+
+  private saveLockouts(): void {
+    const running: Lockouts = {};
+    for (const [policyKey, budget] of this.budgets) {
+      if (budget.lockedUntilMs > Date.now()) running[policyKey] = budget.lockedUntilMs;
+    }
+    this.store?.save(running);
+  }
 
   /** Live aggressiveness (% of GGG's advertised limits) — read per evaluation
    *  so a Settings change applies immediately, no restart (D-dw-19). Fail-closed
@@ -153,6 +178,7 @@ export class RateLimitGovernor {
       now + Math.min(this.config.RATE_LIMIT_COOLDOWN_MS, retryAfterSeconds * 1000),
     );
     this.logger.warn(`rate-limited — ${policyKey} locked for ${retryAfterSeconds}s`);
+    this.saveLockouts();
   }
 
   get status(): GovernorStatus {
