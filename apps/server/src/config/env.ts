@@ -145,6 +145,8 @@ export const envSchema = z.object({
   POLL_INTERVAL_MS: z.coerce.number().int().min(6_000).default(12_000),
   /** Share of the guard's HTTP ceiling that a queued live burst may fill. */
   GUARD_DEFERRABLE_HTTP_SHARE: z.coerce.number().min(0.1).max(1).default(0.8),
+  /** Share that background reads (listing read) may fill. */
+  GUARD_BACKGROUND_HTTP_SHARE: z.coerce.number().min(0.1).max(1).default(0.5),
   /** How long a queued live fetch waits before asking the guard again. */
   LIVE_FETCH_HOLD_MS: z.coerce.number().int().min(10).default(1_000),
   /** Tries per queued live fetch before the listing is reported as missed. */
