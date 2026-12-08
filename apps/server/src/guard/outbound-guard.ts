@@ -65,6 +65,15 @@ export class OutboundGuard {
     return this.allow(this.httpTimestamps, this.effectiveHttpCeiling(), 'HTTP', detail);
   }
 
+  /**
+   * Room left for work that can wait. A burst of queued live tokens asks this
+   * first, so that it slows down instead of tripping the watchdog.
+   */
+  hasHttpHeadroom(): boolean {
+    const ceiling = this.effectiveHttpCeiling() * this.config.GUARD_DEFERRABLE_HTTP_SHARE;
+    return this.status().httpInLastMinute < ceiling;
+  }
+
   /** Gate for every ws connection attempt (probes included). */
   allowWsConnect(detail: string): boolean {
     return this.allow(

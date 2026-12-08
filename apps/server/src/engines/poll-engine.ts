@@ -80,7 +80,8 @@ export class PollEngine implements DetectionEngine {
       // First round only marks the current page as seen — alerting on it
       // would replay listings that existed before the search was added.
       this.baseline = false;
-      this.baselineAtMs = Date.now();
+      // GGG's clock when it says so: a fast local clock would hide new listings.
+      this.baselineAtMs = execution.serverTimeMs ?? Date.now();
       this.callbacks.onStatus('active', `baseline: ${execution.ids.length} listings marked seen`);
       return;
     }
@@ -105,9 +106,9 @@ export class PollEngine implements DetectionEngine {
    * A listing without an index time is kept rather than lost.
    */
   private isListedSinceBaseline(listing: Listing): boolean {
-    if (!listing.listedAt) return true;
-    const oldestAccepted = this.baselineAtMs - this.config.POLL_LISTING_AGE_SLACK_MS;
-    return Date.parse(listing.listedAt) >= oldestAccepted;
+    const listedAtMs = Date.parse(listing.listedAt ?? '');
+    if (Number.isNaN(listedAtMs)) return true;
+    return listedAtMs >= this.baselineAtMs - this.config.POLL_LISTING_AGE_SLACK_MS;
   }
 
   /** Insertion-order eviction keeps memory bounded on long-running searches. */

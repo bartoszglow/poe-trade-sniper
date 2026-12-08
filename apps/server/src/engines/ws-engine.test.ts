@@ -35,7 +35,7 @@ describe('WsEngine bursts', () => {
       config,
       { fetchListings },
       () => null,
-      { allowWsConnect: () => true },
+      { allowWsConnect: () => true, hasHttpHeadroom: () => true },
       { record: vi.fn() },
     );
     const internal = engine as unknown as WsEngineInternals;
@@ -50,5 +50,33 @@ describe('WsEngine bursts', () => {
     releaseFirst();
     // Two tokens in one URL is HTTP 400 and loses both, so they never share a call.
     await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s'], ['h.c.s']]));
+  });
+
+  it('holds the queue without headroom and goes on past a failed call', async () => {
+    const fetchCalls: string[][] = [];
+    let headroom = false;
+    const fetchListings = vi.fn((_search: TradeSearchRef, ids: string[]) => {
+      fetchCalls.push([...ids]);
+      return fetchCalls.length === 1
+        ? Promise.reject(new Error('timeout'))
+        : Promise.resolve([] as Listing[]);
+    });
+    const engine = new WsEngine(
+      loadConfig({ LIVE_FETCH_HOLD_MS: '10' }),
+      { fetchListings },
+      () => null,
+      { allowWsConnect: () => true, hasHttpHeadroom: () => headroom },
+      { record: vi.fn() },
+    );
+    const internal = engine as unknown as WsEngineInternals;
+    internal.context = { search: SEARCH, query: {}, correlationId: 'cid' };
+    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn() };
+
+    internal.handleMessage(frame('h.a.s'));
+    internal.handleMessage(frame('h.b.s'));
+    expect(fetchCalls).toEqual([]);
+
+    headroom = true;
+    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s']]));
   });
 });

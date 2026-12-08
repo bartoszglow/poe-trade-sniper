@@ -4,7 +4,12 @@ import type { EngineStatusDetailCode, NetworkOutcome, SessionState } from '@poe-
 import type { AppConfig } from '../config/env.js';
 import { errorMessage } from '../util/error-message.js';
 import type { NetworkLog } from '../network/network-log.service.js';
-import type { TradeApiClient, TradeSearchRef } from '../trade-api/trade-api.client.js';
+import {
+  GuardTrippedError,
+  NoSessionError,
+  type TradeApiClient,
+  type TradeSearchRef,
+} from '../trade-api/trade-api.client.js';
 import type { DetectionEngine, EngineCallbacks, EngineContext } from './detection-engine.js';
 import { splitIntoFetchBatches } from '../trade-api/fetch-batches.js';
 import { parseLiveMessage, reconnectDelayForClose } from './live-message.js';
@@ -18,6 +23,7 @@ type WsConfig = Pick<
   | 'WS_RATE_LIMIT_BACKOFF_MS'
   | 'WS_RECONNECT_JITTER_RATIO'
   | 'MAX_FRESH_IDS_PER_TICK'
+  | 'LIVE_FETCH_HOLD_MS'
 >;
 
 /**
@@ -31,6 +37,7 @@ export const WS_RATE_LIMITED_DETAIL: EngineStatusDetailCode = 'ws-rate-limited';
 /** The slice of the safety guard the engine needs (kept narrow for tests). */
 export interface WsConnectGate {
   allowWsConnect(detail: string): boolean;
+  hasHttpHeadroom(): boolean;
 }
 
 export function liveWebSocketUrl(baseUrl: string, search: TradeSearchRef): string {
@@ -254,22 +261,32 @@ export class WsEngine implements DetectionEngine {
     this.fetchInFlight = true;
     try {
       while (this.pendingIds.length > 0 && !this.stopped) {
+        if (!this.connectGate.hasHttpHeadroom()) {
+          await new Promise((resolve) => setTimeout(resolve, this.config.LIVE_FETCH_HOLD_MS));
+          continue;
+        }
         const [batch = []] = splitIntoFetchBatches(
           this.pendingIds,
           this.config.MAX_FRESH_IDS_PER_TICK,
         );
         this.pendingIds.splice(0, batch.length);
-        const listings = await this.tradeApi.fetchListings(
-          context.search,
-          batch,
-          context.correlationId,
-        );
-        if (!this.stopped && listings.length > 0) {
-          callbacks.onListings(listings);
+        try {
+          const listings = await this.tradeApi.fetchListings(
+            context.search,
+            batch,
+            context.correlationId,
+          );
+          if (!this.stopped && listings.length > 0) {
+            callbacks.onListings(listings);
+          }
+        } catch (error) {
+          // One failed call must not strand the tokens queued behind it.
+          this.logger.warn(`[${context.correlationId}] live fetch failed: ${errorMessage(error)}`);
+          if (error instanceof GuardTrippedError || error instanceof NoSessionError) {
+            this.pendingIds.length = 0;
+          }
         }
       }
-    } catch (error) {
-      this.logger.warn(`[${context.correlationId}] live fetch failed: ${errorMessage(error)}`);
     } finally {
       this.fetchInFlight = false;
     }

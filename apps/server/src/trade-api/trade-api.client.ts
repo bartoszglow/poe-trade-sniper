@@ -31,6 +31,8 @@ export interface SearchExecution {
   total: number;
   /** True when GGG answered 429 — the governor has already paused everything. */
   rateLimited: boolean;
+  /** GGG's own clock at answer time (`Date` header), comparable with `indexed`. */
+  serverTimeMs?: number;
 }
 
 /** A price-check listing, straight from /fetch (unnormalized; #37). */
@@ -170,7 +172,13 @@ export class TradeApiClient {
       throw new TradeApiError(response.status, `search POST: HTTP ${response.status}`);
     }
     const payload = (await response.json()) as { result?: string[]; total?: number };
-    return { ids: payload.result ?? [], total: payload.total ?? 0, rateLimited: false };
+    const serverTimeMs = Date.parse(response.headers.get('date') ?? '');
+    return {
+      ids: payload.result ?? [],
+      total: payload.total ?? 0,
+      rateLimited: false,
+      ...(Number.isNaN(serverTimeMs) ? {} : { serverTimeMs }),
+    };
   }
 
   /** Batched /fetch (see fetch-batches.ts for what may share a call), governor-spaced. */
