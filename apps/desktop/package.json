@@ -96,17 +96,17 @@
     }
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.0.4",
+    "@electron/rebuild": "^4.2.1",
     "@poe-sniper/server": "workspace:*",
-    "@types/node": "^25.9.2",
-    "electron": "^41.7.2",
-    "electron-builder": "^26.15.2",
-    "esbuild": "^0.28.0",
-    "vitest": "^4.1.8"
+    "@types/node": "^25.9.12",
+    "electron": "^42.11.18",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "vitest": "^4.1.12"
   },
   "dependencies": {
     "@nut-tree-fork/nut-js": "^4.2.6",
-    "better-sqlite3": "^12.10.0",
+    "better-sqlite3": "^12.11.1",
     "uiohook-napi": "^1.5.5"
   }
 }

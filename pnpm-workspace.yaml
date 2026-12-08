@@ -19,3 +19,5 @@ auditConfig:
     - GHSA-vmh5-mc38-953g # undici TLS cert validation bypass
     - GHSA-vxpw-j846-p89q # undici WebSocket client DoS
     - GHSA-hm92-r4w5-c3mj # undici cross-origin request routing
+minimumReleaseAgeExclude:
+  - tar@8.1.5
