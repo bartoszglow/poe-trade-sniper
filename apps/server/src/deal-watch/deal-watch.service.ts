@@ -29,6 +29,7 @@ import { HitDecoratorRegistry } from '../search/hit-decorator.js';
 import { SearchManager } from '../search/search-manager.js';
 import { AppSettingsService } from '../settings/app-settings.service.js';
 import { TradeApiClient, TradeApiError } from '../trade-api/trade-api.client.js';
+import { isSelfContainedSearchId } from '../trade-api/self-contained-search-id.js';
 import { DealBaselineService, type BaselineComputation } from './deal-baseline.service.js';
 import { DealHistoryService } from './deal-history.service.js';
 import { DealHitDecorator, type DealRuntimeSnapshot } from './deal-hit.decorator.js';
@@ -467,7 +468,14 @@ export class DealWatchService
       await this.tradeApi.resolveQuery(originalRef, correlationId);
       return state.originalSearchId;
     } catch (error) {
-      if (!(error instanceof TradeApiError) || error.status !== 404) throw error;
+      // Any refusal of an old id is cured by minting a new one; only a rate limit
+      // or an outage is worth surfacing.
+      const refused =
+        error instanceof TradeApiError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 429;
+      if (!refused) throw error;
     }
     // Original id expired — re-mint from the restored query. Sort matches the
     // trade site's default for a hand-made search (newest first).
@@ -671,10 +679,12 @@ export class DealWatchService
     const searchIdAtStart = row.id;
     let forceRederive = job.forceRederive;
 
-    // Expiry probe (P0.8): only when ws is down — a connected socket proves the
-    // id alive; resolve 404 is the ONLY trustworthy dead-id signal (fetch fails
-    // silently with nulls). Budget-gated like every GGG-spending leg (review F13).
+    // Expiry probe (P0.8), for short ids only: when ws is down, a resolve 404 says
+    // the id is dead (fetch fails silently with nulls). A self-contained id is its
+    // own query — nothing to expire, and resolving it never leaves the machine.
+    // Budget-gated like every GGG-spending leg (review F13).
     if (
+      !isSelfContainedSearchId(row.id) &&
       state.derivedCreatedAt !== null &&
       !this.searchManager.isWsConnected(row.id) &&
       this.governor.minHeadroom([...DEAL_POLICIES]) >= this.config.DEAL_MIN_HEADROOM

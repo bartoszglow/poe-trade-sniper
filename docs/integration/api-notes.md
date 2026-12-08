@@ -389,6 +389,13 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
   others `RATE_LIMIT_COOLDOWN_MS`. Proof: after a search 429, read the restricted field of the next
   fetch response's state header.
 
+## Superseded for self-contained ids (2026-12-08)
+
+The 2026-07-05 statements that a search id is a stored, content-addressed slug that expires and
+that expiry must be detected with GET-resolve hold for **short slugs only**. A self-contained id
+carries its query, resolves nowhere (404 by design) and has nothing to expire. It does not carry
+`sort`.
+
 ## Adding entries
 
 New discovery → add a row/bullet **with date + how it was observed** in the
