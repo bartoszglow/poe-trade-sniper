@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Listings are no longer lost when several arrive at once.** The live socket's
+  tokens were joined into one request, which the trade site rejects, so everything
+  queued behind the first one vanished without a trace.
+- **Old listings no longer show up as new** while the app is polling because the
+  live socket dropped.
+
 ### Security
 
 - **Your PoE session is now encrypted at rest on Windows and Linux too.** It

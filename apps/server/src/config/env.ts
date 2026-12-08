@@ -141,6 +141,11 @@ export const envSchema = z.object({
    * Floor 6000: the search budget is shared per IP and lockouts stack.
    */
   POLL_INTERVAL_MS: z.coerce.number().int().min(6_000).default(12_000),
+  /**
+   * How much older than the poll's first round a listing may be and still count
+   * as new. Covers indexing lag and clock skew.
+   */
+  POLL_LISTING_AGE_SLACK_MS: z.coerce.number().int().min(0).default(120_000),
   /** Spacing between /fetch calls (observed policy ~12 req / 6 s). */
   FETCH_SPACING_MS: z.coerce.number().int().min(100).default(600),
   /** /api/trade2/fetch accepts at most 10 ids per call. */

@@ -16,8 +16,8 @@ interface WsEngineInternals {
   handleMessage(text: string): void;
 }
 
-describe('WsEngine burst coalescing (#perf-C1)', () => {
-  it('fires the first listing immediately, then coalesces frames arriving during the fetch into ONE batch', async () => {
+describe('WsEngine bursts', () => {
+  it('fires the first token at once, then fetches queued tokens one per call', async () => {
     const config = loadConfig({});
     const fetchCalls: string[][] = [];
     let releaseFirst: () => void = () => {};
@@ -26,7 +26,7 @@ describe('WsEngine burst coalescing (#perf-C1)', () => {
     });
     const fetchListings = vi.fn(async (_search: TradeSearchRef, ids: string[]) => {
       fetchCalls.push([...ids]);
-      // Hold the FIRST fetch open so the next frames arrive mid-flight and must coalesce.
+      // Hold the FIRST fetch open so the next frames arrive mid-flight and must queue.
       if (fetchCalls.length === 1) await firstFetchGate;
       return [] as Listing[];
     });
@@ -42,13 +42,13 @@ describe('WsEngine burst coalescing (#perf-C1)', () => {
     internal.context = { search: SEARCH, query: {}, correlationId: 'cid' };
     internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn() };
 
-    internal.handleMessage(frame('a')); // first → fetch fires immediately and blocks
-    internal.handleMessage(frame('b')); // arrive while the first fetch is in-flight
-    internal.handleMessage(frame('c'));
-    expect(fetchCalls).toEqual([['a']]); // only the first has fired; b + c are buffered
+    internal.handleMessage(frame('h.a.s')); // first → fetch fires immediately and blocks
+    internal.handleMessage(frame('h.b.s')); // arrive while the first fetch is in-flight
+    internal.handleMessage(frame('h.c.s'));
+    expect(fetchCalls).toEqual([['h.a.s']]);
 
     releaseFirst();
-    await vi.waitFor(() => expect(fetchCalls).toEqual([['a'], ['b', 'c']]));
-    // b + c drained in ONE fetch — not two ~600ms-apart governor-spaced calls.
+    // Two tokens in one URL is HTTP 400 and loses both, so they never share a call.
+    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s'], ['h.c.s']]));
   });
 });

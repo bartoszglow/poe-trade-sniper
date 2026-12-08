@@ -48,6 +48,8 @@ export interface Listing {
    */
   hideoutToken: string | null;
   item: ItemDetail | null;
+  /** ISO-8601 time GGG indexed the listing; absent when unknown (e.g. stored hits). */
+  listedAt?: string | null;
   /** ISO-8601 timestamp of detection. */
   detectedAt: string;
 }

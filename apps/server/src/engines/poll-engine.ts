@@ -6,7 +6,10 @@ import type { DetectionEngine, EngineCallbacks, EngineContext } from './detectio
 /** The slice of TradeApiClient a poll engine needs (kept narrow for tests). */
 export type PollTradeApi = Pick<TradeApiClient, 'executeSearch' | 'fetchListings'>;
 
-type PollConfig = Pick<AppConfig, 'MAX_FRESH_IDS_PER_TICK' | 'SEEN_IDS_CAP'>;
+type PollConfig = Pick<
+  AppConfig,
+  'MAX_FRESH_IDS_PER_TICK' | 'SEEN_IDS_CAP' | 'POLL_LISTING_AGE_SLACK_MS'
+>;
 
 /**
  * Fallback detection while GGG's live backend is down: re-run the search
@@ -19,6 +22,7 @@ export class PollEngine implements DetectionEngine {
 
   private readonly seenListingIds = new Set<string>();
   private baseline = true;
+  private baselineAtMs = 0;
   private context: EngineContext | null = null;
   private callbacks: EngineCallbacks | null = null;
   private running = false;
@@ -76,6 +80,7 @@ export class PollEngine implements DetectionEngine {
       // First round only marks the current page as seen — alerting on it
       // would replay listings that existed before the search was added.
       this.baseline = false;
+      this.baselineAtMs = Date.now();
       this.callbacks.onStatus('active', `baseline: ${execution.ids.length} listings marked seen`);
       return;
     }
@@ -87,9 +92,22 @@ export class PollEngine implements DetectionEngine {
       idsToFetch,
       correlationId,
     );
-    if (this.running && listings.length > 0) {
-      this.callbacks.onListings(listings);
+    const newListings = listings.filter((listing) => this.isListedSinceBaseline(listing));
+    if (this.running && newListings.length > 0) {
+      this.callbacks.onListings(newListings);
     }
+  }
+
+  /**
+   * An unseen id is not proof of a new listing: the result is one page of 100, so
+   * older listings slide into it when newer ones go, or when many share one index
+   * time and the page's contents shift between rounds (api-notes 2026-12-08).
+   * A listing without an index time is kept rather than lost.
+   */
+  private isListedSinceBaseline(listing: Listing): boolean {
+    if (!listing.listedAt) return true;
+    const oldestAccepted = this.baselineAtMs - this.config.POLL_LISTING_AGE_SLACK_MS;
+    return Date.parse(listing.listedAt) >= oldestAccepted;
   }
 
   /** Insertion-order eviction keeps memory bounded on long-running searches. */

@@ -95,6 +95,7 @@ export function normalizeListing(entry: unknown, searchId: string, detectedAt: s
       price?: { amount?: number; currency?: string };
       account?: { name?: string };
       hideout_token?: string;
+      indexed?: string;
     };
   };
   return {
@@ -112,6 +113,7 @@ export function normalizeListing(entry: unknown, searchId: string, detectedAt: s
     seller: record?.listing?.account?.name ?? null,
     hideoutToken: record?.listing?.hideout_token ?? null,
     item: normalizeItemDetail(record?.item),
+    listedAt: record?.listing?.indexed ?? null,
     detectedAt,
   };
 }

@@ -14,6 +14,7 @@ import { NetworkLog } from '../network/network-log.service.js';
 import { normalizeListing } from '../items/item-normalizer.js';
 import { RateLimitGovernor } from '../ratelimit/rate-limit-governor.js';
 import { SessionService } from '../session/session.service.js';
+import { splitIntoFetchBatches } from './fetch-batches.js';
 import {
   decodeSelfContainedSearchId,
   isSelfContainedSearchId,
@@ -172,15 +173,14 @@ export class TradeApiClient {
     return { ids: payload.result ?? [], total: payload.total ?? 0, rateLimited: false };
   }
 
-  /** Batched /fetch (≤ FETCH_BATCH_SIZE ids per call, governor-spaced). */
+  /** Batched /fetch (see fetch-batches.ts for what may share a call), governor-spaced. */
   async fetchListings(
     search: TradeSearchRef,
     listingIds: string[],
     correlationId: string,
   ): Promise<Listing[]> {
     const listings: Listing[] = [];
-    for (let start = 0; start < listingIds.length; start += this.config.FETCH_BATCH_SIZE) {
-      const batch = listingIds.slice(start, start + this.config.FETCH_BATCH_SIZE);
+    for (const batch of splitIntoFetchBatches(listingIds, this.config.FETCH_BATCH_SIZE)) {
       const url = `${this.config.POE_BASE_URL}/api/trade2/fetch/${batch.join(',')}?query=${search.searchId}&realm=${search.realm}`;
       const response = await this.request(
         POLICY_FETCH,

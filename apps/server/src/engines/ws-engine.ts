@@ -6,6 +6,7 @@ import { errorMessage } from '../util/error-message.js';
 import type { NetworkLog } from '../network/network-log.service.js';
 import type { TradeApiClient, TradeSearchRef } from '../trade-api/trade-api.client.js';
 import type { DetectionEngine, EngineCallbacks, EngineContext } from './detection-engine.js';
+import { splitIntoFetchBatches } from '../trade-api/fetch-batches.js';
 import { parseLiveMessage, reconnectDelayForClose } from './live-message.js';
 
 type WsConfig = Pick<
@@ -236,12 +237,10 @@ export class WsEngine implements DetectionEngine {
         `${this.pendingIds.length} queued, fetch ${this.fetchInFlight ? 'in-flight' : 'idle'}`,
     );
 
-    // Coalesce bursts: buffer the ids and drain them in a single in-flight fetch. PoE2
-    // pushes ONE listing per frame, so without this each of k near-simultaneous listings
-    // would pay the governor's ~600ms fetch spacing (the k-th waits ~600·(k−1)ms). Frames
-    // that land while a fetch is running pile onto the next batch instead — collapsing a
-    // burst toward ceil(k/10) fetches (fetchListings already batches ≤10 ids/call). The
-    // FIRST frame fires immediately, so a lone listing pays zero added latency.
+    // One fetch in flight at a time; frames that land meanwhile queue up. A PoE2 frame
+    // carries a live token that must be fetched alone (fetch-batches.ts), so a burst of k
+    // frames costs k governor-spaced calls, and each result is delivered as it arrives.
+    // Legacy plain ids still share a call. The FIRST frame fires immediately.
     this.pendingIds.push(...newIds);
     void this.drainPendingFetches();
   }
@@ -255,7 +254,11 @@ export class WsEngine implements DetectionEngine {
     this.fetchInFlight = true;
     try {
       while (this.pendingIds.length > 0 && !this.stopped) {
-        const batch = this.pendingIds.splice(0, this.config.MAX_FRESH_IDS_PER_TICK);
+        const [batch = []] = splitIntoFetchBatches(
+          this.pendingIds,
+          this.config.MAX_FRESH_IDS_PER_TICK,
+        );
+        this.pendingIds.splice(0, batch.length);
         const listings = await this.tradeApi.fetchListings(
           context.search,
           batch,

@@ -18,6 +18,16 @@ Evidence source for all 2026-06-11 entries: the old `poe2-live-sniper` prototype
 | `POST /api/trade2/whisper` body `{token}`                    | **Browser-free travel.** Requires `X-Requested-With: XMLHttpRequest` + Referer = the search page; without the header → 403 code 6 even from a logged-in context. Returns `{success: true}`. Bypasses the client-side "In demand. Teleport Anyway?" modal.                                                                                                                                                                                                                                                                          | 2026-06-11 |
 | `wss://…/api/trade2/live/<realm>/<league>/<id>`              | Push detection. Frames (per `live-message.ts`): PoE2 emits a per-listing fetch **JWT** `{"result": "<jwt>"}` passed straight to `/fetch/<jwt>` (legacy PoE1 `{"new": ["<listingId>", …]}` also accepted); anything else is keepalive/noise. **WORKING again as of 2026-06-12** (handshake + `active` verified live; was 504-down from ~patch 0.5.0 until a 2026-06 patch). Probe → poll fallback stays mandatory. **Tarpit:** unauthenticated handshakes hang forever — always send session cookies and enforce a connect timeout. | 2026-06-12 |
 
+## Live tokens, bursts and the live feed (2026-12-08)
+
+- **One live token per `/fetch` call.** From the app's network log: 1 token → HTTP 200
+  in 1002 of 1004 calls; 2 or more tokens comma-joined → HTTP 400 in 2 of 2.
+- **One token can return several listings** (a call for one token produced 2 hits).
+- **The live feed sent nothing for listings without a price** (account search with
+  `sale_type: any`, socket open and authenticated, listings visible to POST search).
+- **A POST search page is not stable** when more than 100 listings share one `indexed`
+  time: ids unseen in the previous round appeared with no change in the account.
+
 ## Trade website (human-facing) URLs
 
 The desktop UI links out to the trade site. Evidenced format — the same segments the

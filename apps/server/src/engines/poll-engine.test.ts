@@ -14,7 +14,11 @@ const CONTEXT: EngineContext = {
   correlationId: 'cid',
 };
 
-const CONFIG = { MAX_FRESH_IDS_PER_TICK: 3, SEEN_IDS_CAP: 5 };
+const CONFIG = {
+  MAX_FRESH_IDS_PER_TICK: 3,
+  SEEN_IDS_CAP: 5,
+  POLL_LISTING_AGE_SLACK_MS: 60_000,
+};
 
 function listingFor(listingId: string): Listing {
   return {
@@ -53,6 +57,19 @@ function createEngine(idsPerTick: string[][]) {
 }
 
 describe('PollEngine', () => {
+  it('ignores an unseen id whose listing predates the baseline', async () => {
+    const { engine, tradeApi, onListings } = createEngine([['a'], ['old', 'new', 'a']]);
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    vi.mocked(tradeApi.fetchListings).mockResolvedValue([
+      { ...listingFor('old'), listedAt: hourAgo },
+      { ...listingFor('new'), listedAt: new Date().toISOString() },
+    ]);
+    await engine.tick();
+    await engine.tick();
+    const emitted = onListings.mock.calls[0]?.[0] as Listing[];
+    expect(emitted.map((listing) => listing.listingId)).toEqual(['new']);
+  });
+
   it('marks the first round as baseline without fetching', async () => {
     const { engine, tradeApi, onListings } = createEngine([['a', 'b']]);
     await engine.tick();
