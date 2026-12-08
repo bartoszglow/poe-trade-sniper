@@ -18,13 +18,7 @@
 import { EN_LEXICON, type ParserLexicon } from './item-language.js';
 
 export type ModDomain =
-  | 'explicit'
-  | 'implicit'
-  | 'rune'
-  | 'enchant'
-  | 'fractured'
-  | 'crafted'
-  | 'desecrated';
+  'explicit' | 'implicit' | 'rune' | 'enchant' | 'fractured' | 'crafted' | 'desecrated';
 
 export interface ParsedModLine {
   /** The mod text with the trailing ` (domain)` tag stripped. */

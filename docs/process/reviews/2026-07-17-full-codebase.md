@@ -400,10 +400,10 @@ affordance. Needs a real NSIS/AppImage build.
 - **DRIFT-1** · `hooks/useServerStatus.tsx:25-46` + `useLoginCapture.ts:5-8` — the web
   hand-mirrors two wire contracts; already lossy (`lastTravel.phase` widened from a
   4-member union to `string`; `CaptureStatus.state: string` vs the server's
-  `LoginCaptureState`). *(The claimed failure mode was **refuted** — it's inverted: a
+  `LoginCaptureState`). _(The claimed failure mode was **refuted** — it's inverted: a
   `!==` guard makes the poll stop *early*, it cannot leak. And `lastTravel` has zero web
   consumers. Both server types live outside `packages/shared`, so the fix needs a shared
-  move first.)*
+  move first.)_
 - **OVERLAY-I18N** · `apps/desktop/src/overlay/price-check-overlay.ts:91,106,108` — the
   price-check overlay is **entirely un-i18n'd** (`'Item'`, `'No comparable listings.'`,
   `'Price unavailable.'`), plus no `lang` on the `<html>`. It bypasses the catalogue, so

@@ -10,11 +10,7 @@ export type Realm = 'poe2';
  * "keep whatever the resolved query already carries".
  */
 export type PurchaseMode =
-  | 'instant_and_in_person'
-  | 'instant'
-  | 'in_person_online_in_league'
-  | 'in_person_online'
-  | 'any';
+  'instant_and_in_person' | 'instant' | 'in_person_online_in_league' | 'in_person_online' | 'any';
 
 export const PURCHASE_MODES: PurchaseMode[] = [
   'instant_and_in_person',
@@ -87,8 +83,7 @@ export interface RoomInfo {
  * its members in order. The explicit tree is unambiguous even for empty rooms.
  */
 export type SearchLayoutEntry =
-  | { kind: 'search'; id: string }
-  | { kind: 'room'; id: string; searchIds: string[] };
+  { kind: 'search'; id: string } | { kind: 'room'; id: string; searchIds: string[] };
 
 /** On room deletion the operator chooses; there is deliberately no default. */
 export type RoomDeleteMode = 'release' | 'delete-searches';

@@ -12,11 +12,7 @@ export type PermissionKind = (typeof PERMISSION_KINDS)[number];
  * - `unsupported` = a platform without this TCC concept (web / Windows / CLI).
  */
 export type PermissionState =
-  | 'granted'
-  | 'denied'
-  | 'restricted'
-  | 'not-determined'
-  | 'unsupported';
+  'granted' | 'denied' | 'restricted' | 'not-determined' | 'unsupported';
 
 /** Per-kind live status (the `status()` payload + the `/api/status` field). */
 export type PermissionsStatus = Record<PermissionKind, PermissionState>;

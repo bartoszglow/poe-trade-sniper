@@ -67,25 +67,24 @@ export function useActivityFeed(): FeedEntry[] {
 
   return useMemo(() => {
     const entries: FeedEntry[] = [
-      ...hits.map(
-        (hit): FeedEntry => ({
-          id: `h:${hit.id}`,
-          kind: feedKindForHit(hit),
-          atMs: Date.parse(hit.detectedAt),
-          hit,
-        }),
-      ),
-      ...history.map(
-        (entry): FeedEntry => ({ id: `p:${entry.id}`, kind: 'price-check', atMs: entry.at, entry }),
-      ),
-      ...activity.map(
-        (record): FeedEntry => ({
-          id: `a:${record.id}`,
-          kind: 'activity',
-          atMs: Date.parse(record.startedAt),
-          record,
-        }),
-      ),
+      ...hits.map((hit): FeedEntry => ({
+        id: `h:${hit.id}`,
+        kind: feedKindForHit(hit),
+        atMs: Date.parse(hit.detectedAt),
+        hit,
+      })),
+      ...history.map((entry): FeedEntry => ({
+        id: `p:${entry.id}`,
+        kind: 'price-check',
+        atMs: entry.at,
+        entry,
+      })),
+      ...activity.map((record): FeedEntry => ({
+        id: `a:${record.id}`,
+        kind: 'activity',
+        atMs: Date.parse(record.startedAt),
+        record,
+      })),
     ];
     entries.sort((first, second) => second.atMs - first.atMs);
     return entries.slice(0, FEED_CAP);

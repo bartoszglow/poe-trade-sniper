@@ -219,8 +219,7 @@ export class Poe2ScoutClient {
       });
       if (response.ok) {
         const payload = (await response.json()) as
-          | Array<RawPoe2ScoutLeague>
-          | { Items?: Array<RawPoe2ScoutLeague> };
+          Array<RawPoe2ScoutLeague> | { Items?: Array<RawPoe2ScoutLeague> };
         const entries = Array.isArray(payload) ? payload : (payload.Items ?? []);
         for (const entry of entries) {
           if (typeof entry.Value !== 'string') continue;
