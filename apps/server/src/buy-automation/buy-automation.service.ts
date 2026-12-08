@@ -157,6 +157,11 @@ export class BuyAutomationService implements OnApplicationBootstrap, OnApplicati
     // Fires on ANY travel success — auto OR manual (D-19): Buy is independent of
     // the auto-travel toggle, but still acts only once the character has arrived
     // at the seller (a travel success), so there is no capture/teleport race.
+    // A Buy click covers ONE travel: if that travel fails, a later plain Travel
+    // to the same listing must not inherit it.
+    if (event.phase === 'failed' && event.listingId !== null) {
+      this.forceBuyListingIds.delete(event.listingId);
+    }
     if (event.phase !== 'success') return;
     if (event.searchId === null) return;
     // Buy if the search opted into autoBuy, OR the operator clicked Buy on this

@@ -111,6 +111,8 @@ export class TravelService implements OnApplicationBootstrap, OnApplicationShutd
   enqueue(request: TravelRequest): { position: number } {
     if (this.buyLock.isActive) {
       this.logger.log(`travel suspended — buy in progress (listing ${request.listingId})`);
+      // The operator asked for this one and must hear it did not happen.
+      if (request.source === 'manual') this.refuseForBuy(request);
       return { position: -1 };
     }
     const queued: QueuedTravel = { ...request, enqueuedAtMs: Date.now() };
@@ -231,6 +233,20 @@ export class TravelService implements OnApplicationBootstrap, OnApplicationShutd
         const request = this.queue.shift();
         if (!request) return;
 
+        // The world may have moved while this waited: a Buy owns the character,
+        // or the operator switched auto-travel (or detection) off.
+        if (this.buyLock.isActive) {
+          this.refuseForBuy(request);
+          continue;
+        }
+        if (
+          request.source === 'auto' &&
+          !this.searchManager.isAutoTravelEnabled(request.search.searchId)
+        ) {
+          this.logger.log(`auto travel dropped — switched off (listing ${request.listingId})`);
+          continue;
+        }
+
         if (Date.now() - request.enqueuedAtMs > this.config.TRAVEL_TOKEN_MAX_AGE_MS) {
           this.publish('failed', request, 'token expired while queued — dropped');
           // Never whispered — auto-retry with a fresh token (or report it gone).
@@ -295,6 +311,10 @@ export class TravelService implements OnApplicationBootstrap, OnApplicationShutd
     } finally {
       this.retrying = false;
     }
+  }
+
+  private refuseForBuy(request: TravelRequest): void {
+    this.publish('failed', request, 'buy in progress', 'buy_in_progress');
   }
 
   private rememberTraveled(listingId: string | null): void {

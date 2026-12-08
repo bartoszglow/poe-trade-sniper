@@ -328,6 +328,8 @@ export const EN = {
   'hitCard.travelNotInTown': 'on a map',
   'hitCard.travelNotInTownHint':
     'Travel only works from a town or hideout — return to one, then click Retry.',
+  'hitCard.travelBuyBusy': 'buy in progress',
+  'hitCard.travelBuyBusyHint': 'Not travelled: a Buy was still running. Try again when it ends.',
   'hitCard.travelOwnListing': 'your own listing',
   'hitCard.travelOwnListingHint': "This is your own listing — you can't buy from yourself.",
   'hitCard.travelServerError': 'GGG server error',
@@ -990,6 +992,9 @@ export const PL: Record<MessageKey, string> = {
   'hitCard.travelNotInTown': 'jesteś na mapie',
   'hitCard.travelNotInTownHint':
     'Przeniesienie działa tylko z miasta lub kryjówki — wróć do niej i kliknij Ponów.',
+  'hitCard.travelBuyBusy': 'trwa kupno',
+  'hitCard.travelBuyBusyHint':
+    'Bez teleportu: trwało jeszcze kupowanie. Spróbuj po jego zakończeniu.',
   'hitCard.travelOwnListing': 'twoja własna oferta',
   'hitCard.travelOwnListingHint': 'To Twoja oferta — nie kupisz od siebie.',
   'hitCard.travelServerError': 'błąd serwera GGG',

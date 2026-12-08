@@ -42,6 +42,12 @@ const TRAVEL_FAILURE_DISPLAY: Partial<Record<TravelFailureReason, FailureDisplay
     hintKey: 'hitCard.travelOwnListingHint',
   },
   rate_limited: { key: 'hitCard.travelRateLimited', tone: 'text-gold' },
+  // Skipped on purpose: the character was busy with a Buy. Retry when it is done.
+  buy_in_progress: {
+    key: 'hitCard.travelBuyBusy',
+    tone: 'text-warn',
+    hintKey: 'hitCard.travelBuyBusyHint',
+  },
   // 403 / gggCode 6 — a session or config fault (not retryable). Danger, hint on hover.
   forbidden: {
     key: 'hitCard.travelForbidden',

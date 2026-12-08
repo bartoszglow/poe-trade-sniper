@@ -592,4 +592,28 @@ describe('TravelService', () => {
       service.onApplicationShutdown();
     });
   });
+
+  it('does not fire a queued travel once a Buy has started (#10)', async () => {
+    const { service, travelCalls, travelEvents, buyLock } = createService({ travelDelayMs: 10 });
+    service.enqueue(manualRequest({ hideoutToken: 'first' }));
+    service.enqueue(manualRequest({ hideoutToken: 'second', listingId: 'listing2' }));
+    buyLock.begin();
+    await flushQueue();
+
+    expect(travelCalls).toEqual(['start:first', 'end:first']);
+    expect(travelEvents.at(-1)).toMatchObject({ listingId: 'listing2', reason: 'buy_in_progress' });
+    service.onApplicationShutdown();
+  });
+
+  it('drops a queued auto-travel when auto-travel is switched off (#10)', async () => {
+    const options = { autoTravel: true, travelDelayMs: 10 };
+    const { service, travelCalls } = createService(options);
+    service.enqueue(manualRequest({ hideoutToken: 'first' }));
+    service.enqueue(manualRequest({ hideoutToken: 'second', source: 'auto' }));
+    options.autoTravel = false;
+    await flushQueue();
+
+    expect(travelCalls).toEqual(['start:first', 'end:first']);
+    service.onApplicationShutdown();
+  });
 });

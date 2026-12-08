@@ -226,6 +226,19 @@ describe('BuyAutomationService', () => {
     }
   });
 
+  it('a failed travel spends the Buy click, so a later plain Travel does not buy (#10)', async () => {
+    const harness = createHarness({ autoBuy: false });
+    try {
+      harness.service.requestManualBuy('l1');
+      harness.bus.publish({ ...travelSuccess({ source: 'manual' }), phase: 'failed' });
+      harness.bus.publish(travelSuccess({ source: 'manual' }));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(harness.placeCursor).not.toHaveBeenCalled();
+    } finally {
+      harness.service.onApplicationShutdown();
+    }
+  });
+
   it('manual buy (requestManualBuy) fires once even when autoBuy is off, then is consumed (#2)', async () => {
     const harness = createHarness({ autoBuy: false });
     try {

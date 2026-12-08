@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rate limits are respected on every bucket, without hours-long standstills.**
   Near a limit the app now spaces requests out, a lockout on searches no longer
   freezes travel for as long, and the status bar says when it is waiting.
+- **Travel no longer fires at the wrong moment.** Queued travels stop when a Buy
+  starts or auto-travel is switched off, and a Buy click that failed no longer
+  carries over to a later Travel.
 - **The safety guard no longer trips when the trade site drops many connections at
   once** (such as its daily restart). Reconnects now queue at a safe rate, with
   polling covering the searches that are still waiting.

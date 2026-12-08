@@ -8,6 +8,8 @@ export type TravelFailureReason =
   | 'server_error'
   | 'bad_response'
   | 'forbidden'
+  /** Ours, not GGG's: not travelled because a Buy was running. Never retried. */
+  | 'buy_in_progress'
   | 'unknown';
 
 /**

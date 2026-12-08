@@ -1132,8 +1132,18 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
   }
 
   /** Narrow read used by the TravelService's hit-event subscriber. */
+  /** Auto-travel opted in AND the search is allowed to act right now. */
   isAutoTravelEnabled(searchId: string): boolean {
-    return this.watchers.get(searchId)?.row.autoTravel ?? false;
+    const watcher = this.watchers.get(searchId);
+    if (!watcher) return false;
+    const { autoTravel, enabled, archivedAt } = watcher.row;
+    return (
+      autoTravel &&
+      enabled &&
+      archivedAt === null &&
+      !this.detectionPaused &&
+      this.roomEnabled(watcher)
+    );
   }
 
   /** Narrow read used by the BuyAutomationService's travel-success subscriber. */
