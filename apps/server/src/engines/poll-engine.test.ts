@@ -33,6 +33,10 @@ function listingFor(listingId: string): Listing {
   };
 }
 
+function fetched(listings: Listing[], unfetched: string[] = [], rejected: string[] = []) {
+  return { listings, unfetched, rejected };
+}
+
 function createEngine(idsPerTick: string[][]) {
   let tickIndex = -1;
   const tradeApi: PollTradeApi = {
@@ -45,25 +49,28 @@ function createEngine(idsPerTick: string[][]) {
       });
     }),
     fetchListings: vi.fn((_search, ids: string[]) =>
-      Promise.resolve(ids.map((listingId) => listingFor(listingId))),
+      Promise.resolve(fetched(ids.map((listingId) => listingFor(listingId)))),
     ),
   };
   const onListings = vi.fn();
   const onStatus = vi.fn();
-  const callbacks: EngineCallbacks = { onListings, onStatus };
+  const onDropped = vi.fn();
+  const callbacks: EngineCallbacks = { onListings, onStatus, onDropped };
   const engine = new PollEngine(CONFIG, tradeApi);
   engine.start(CONTEXT, callbacks);
-  return { engine, tradeApi, onListings, onStatus };
+  return { engine, tradeApi, onListings, onStatus, onDropped };
 }
 
 describe('PollEngine', () => {
   it('ignores an unseen id whose listing predates the baseline', async () => {
     const { engine, tradeApi, onListings } = createEngine([['a'], ['old', 'new', 'a']]);
     const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
-    vi.mocked(tradeApi.fetchListings).mockResolvedValue([
-      { ...listingFor('old'), listedAt: hourAgo },
-      { ...listingFor('new'), listedAt: new Date().toISOString() },
-    ]);
+    vi.mocked(tradeApi.fetchListings).mockResolvedValue(
+      fetched([
+        { ...listingFor('old'), listedAt: hourAgo },
+        { ...listingFor('new'), listedAt: new Date().toISOString() },
+      ]),
+    );
     await engine.tick();
     await engine.tick();
     const emitted = onListings.mock.calls[0]?.[0] as Listing[];
@@ -97,6 +104,34 @@ describe('PollEngine', () => {
     expect(emitted).toHaveLength(3);
   });
 
+  it('picks up the ids over the cap on the next tick', async () => {
+    const burst = ['n1', 'n2', 'n3', 'n4', 'n5'];
+    const { engine, tradeApi } = createEngine([[], burst, burst]);
+    await engine.tick();
+    await engine.tick();
+    await engine.tick();
+    expect(vi.mocked(tradeApi.fetchListings).mock.calls[1]?.[1]).toEqual(['n4', 'n5']);
+  });
+
+  it('retries unfetched ids and reports rejected ones as dropped', async () => {
+    const { engine, tradeApi, onDropped } = createEngine([[], ['a', 'b'], ['a', 'b']]);
+    vi.mocked(tradeApi.fetchListings).mockResolvedValueOnce(fetched([], ['a'], ['b']));
+    await engine.tick();
+    await engine.tick();
+    await engine.tick();
+    expect(vi.mocked(tradeApi.fetchListings).mock.calls[1]?.[1]).toEqual(['a']);
+    expect(onDropped).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('keeps ids unseen when the fetch throws', async () => {
+    const { engine, tradeApi, onListings } = createEngine([[], ['a'], ['a']]);
+    vi.mocked(tradeApi.fetchListings).mockRejectedValueOnce(new Error('boom'));
+    await engine.tick();
+    await expect(engine.tick()).rejects.toThrow('boom');
+    await engine.tick();
+    expect(onListings).toHaveBeenCalledTimes(1);
+  });
+
   it('reports degraded and skips the round on a 429', async () => {
     const tradeApi: PollTradeApi = {
       executeSearch: vi.fn(() => Promise.resolve({ ids: [], total: 0, rateLimited: true })),
@@ -104,7 +139,7 @@ describe('PollEngine', () => {
     };
     const onStatus = vi.fn();
     const engine = new PollEngine(CONFIG, tradeApi);
-    engine.start(CONTEXT, { onListings: vi.fn(), onStatus });
+    engine.start(CONTEXT, { onListings: vi.fn(), onStatus, onDropped: vi.fn() });
     await engine.tick();
     expect(onStatus).toHaveBeenCalledWith('degraded', expect.stringContaining('rate-limited'));
     expect(tradeApi.fetchListings).not.toHaveBeenCalled();

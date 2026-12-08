@@ -171,6 +171,8 @@ interface Watcher {
   correlationId: string;
   hitCount: number;
   lastHitAt: string | null;
+  /** Listings detected but never delivered, since this process started. */
+  missedCount: number;
   /** Hourly market-price snapshot (D-dw-14) — NON-deal rows only; runtime-only
    *  state (never on ManagedSearch, so exports and events never carry it). */
   marketPrice: MarketPriceSnapshot | null;
@@ -556,6 +558,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     this.stopEngines(watcher);
     const newWatcher = this.createWatcher(newRow);
     newWatcher.hitCount = watcher.hitCount;
+    newWatcher.missedCount = watcher.missedCount;
     newWatcher.lastHitAt = watcher.lastHitAt;
     // Carry the displayed status across the swap (D-dw-20): a deal re-derive is a
     // routine cap update on a near-identical query — the caller can keep showing
@@ -922,7 +925,8 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     const correlationId = randomUUID();
     // Tier 1 — fetch the known id; if it still maps to the same offer with a token, done.
     try {
-      const [byId] = await this.tradeApi.fetchListings(search, [listingId], correlationId);
+      const [byId] = (await this.tradeApi.fetchListings(search, [listingId], correlationId))
+        .listings;
       if (byId?.hideoutToken && offerKey(byId) === targetOfferKey) return byId;
     } catch (error) {
       this.logger.warn(`refresh tier-1 fetch failed: ${errorMessage(error)}`);
@@ -930,7 +934,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     // Tier 2 — re-search (newest-first) + match by the stable offer identity.
     const { ids } = await this.tradeApi.executeSearch(search, watcher.row.filters, correlationId);
     if (ids.length === 0) return null;
-    const fresh = await this.tradeApi.fetchListings(
+    const { listings: fresh } = await this.tradeApi.fetchListings(
       search,
       ids.slice(0, this.config.FETCH_BATCH_SIZE),
       correlationId,
@@ -1545,6 +1549,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       ws.start(context, {
         onListings: (listings) => this.recordHits(watcher, listings),
         onStatus: (status, detail) => this.onWsStatus(watcher, status, detail),
+        onDropped: (count) => this.recordMissed(watcher, count),
       });
     }
     // Cover the gap until ws connects (and forever if there is no ws factory).
@@ -1659,6 +1664,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     poll.start(context, {
       onListings: (listings) => this.recordHits(watcher, listings),
       onStatus: (status, detail) => this.onPollStatus(watcher, status, detail),
+      onDropped: (count) => this.recordMissed(watcher, count),
     });
   }
 
@@ -1673,6 +1679,16 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     watcher.pollEngine?.stop();
     watcher.pollEngine = null;
     watcher.wsConnected = false;
+  }
+
+  private recordMissed(watcher: Watcher, count: number): void {
+    watcher.missedCount += count;
+    this.publishLog(
+      'warn',
+      `[${watcher.row.label}] ${count} detected listing(s) could not be fetched`,
+      watcher.correlationId,
+    );
+    this.publishSearchesChanged();
   }
 
   private recordHits(watcher: Watcher, listings: Listing[]): void {
@@ -1993,6 +2009,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       health: freshHealth(),
       correlationId: randomUUID(),
       hitCount: 0,
+      missedCount: 0,
       lastHitAt: null,
       marketPrice,
     };
@@ -2039,6 +2056,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       statusDetail: watcher.statusDetail,
       degradedSince: watcher.health.stickyDegraded ? watcher.health.degradedSince : null,
       hitCount: watcher.hitCount,
+      missedCount: watcher.missedCount,
       lastHitAt: watcher.lastHitAt,
       marketPrice: this.composeMarketPrice(watcher),
     };

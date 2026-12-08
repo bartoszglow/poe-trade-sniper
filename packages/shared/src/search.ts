@@ -144,6 +144,8 @@ export interface SearchRuntimeInfo extends ManagedSearch {
    *  drives the "degraded for 23m" display. */
   degradedSince: string | null;
   hitCount: number;
+  /** Listings detected but never delivered since the server started. */
+  missedCount: number;
   lastHitAt: string | null;
   /**
    * Approximate market price of the item (D-dw-14) — deal rows serve their

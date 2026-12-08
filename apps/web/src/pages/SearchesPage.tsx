@@ -616,6 +616,14 @@ function SearchRow({
             {search.id} · {search.league} · {tn('searches.hitCount', search.hitCount)}
             {search.lastHitAt &&
               ` · ${t('searches.last', { time: new Date(search.lastHitAt).toLocaleTimeString() })}`}
+            {search.missedCount > 0 && (
+              <Tooltip content={t('searches.missedTip')}>
+                <span className="ml-1 text-warn">
+                  {' '}
+                  · {tn('searches.missedCount', search.missedCount)}
+                </span>
+              </Tooltip>
+            )}
             {marketPriceLabel !== null && (
               <Tooltip
                 content={t('searches.marketPriceTip', {

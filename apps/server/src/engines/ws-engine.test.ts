@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Listing } from '@poe-sniper/shared';
 import { loadConfig } from '../config/env.js';
 import type { TradeSearchRef } from '../trade-api/trade-api.client.js';
 import type { EngineCallbacks, EngineContext } from './detection-engine.js';
 import { WsEngine } from './ws-engine.js';
 
 const SEARCH: TradeSearchRef = { realm: 'poe2', league: 'Standard', searchId: 's1' };
+const NOTHING = { listings: [], unfetched: [], rejected: [] };
 const frame = (jwt: string): string => JSON.stringify({ result: jwt });
 
 /** Reach the private frame handler without opening a real socket — start() would connect
@@ -28,7 +28,7 @@ describe('WsEngine bursts', () => {
       fetchCalls.push([...ids]);
       // Hold the FIRST fetch open so the next frames arrive mid-flight and must queue.
       if (fetchCalls.length === 1) await firstFetchGate;
-      return [] as Listing[];
+      return NOTHING;
     });
 
     const engine = new WsEngine(
@@ -40,7 +40,7 @@ describe('WsEngine bursts', () => {
     );
     const internal = engine as unknown as WsEngineInternals;
     internal.context = { search: SEARCH, query: {}, correlationId: 'cid' };
-    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn() };
+    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn(), onDropped: vi.fn() };
 
     internal.handleMessage(frame('h.a.s')); // first → fetch fires immediately and blocks
     internal.handleMessage(frame('h.b.s')); // arrive while the first fetch is in-flight
@@ -52,14 +52,14 @@ describe('WsEngine bursts', () => {
     await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s'], ['h.c.s']]));
   });
 
-  it('holds the queue without headroom and goes on past a failed call', async () => {
+  it('holds the queue without headroom and retries a failed call behind the rest', async () => {
     const fetchCalls: string[][] = [];
     let headroom = false;
     const fetchListings = vi.fn((_search: TradeSearchRef, ids: string[]) => {
       fetchCalls.push([...ids]);
       return fetchCalls.length === 1
         ? Promise.reject(new Error('timeout'))
-        : Promise.resolve([] as Listing[]);
+        : Promise.resolve(NOTHING);
     });
     const engine = new WsEngine(
       loadConfig({ LIVE_FETCH_HOLD_MS: '10' }),
@@ -70,13 +70,35 @@ describe('WsEngine bursts', () => {
     );
     const internal = engine as unknown as WsEngineInternals;
     internal.context = { search: SEARCH, query: {}, correlationId: 'cid' };
-    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn() };
+    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn(), onDropped: vi.fn() };
 
     internal.handleMessage(frame('h.a.s'));
     internal.handleMessage(frame('h.b.s'));
     expect(fetchCalls).toEqual([]);
 
     headroom = true;
-    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s']]));
+    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s'], ['h.a.s']]));
+  });
+
+  it('gives up after the last try and reports the loss', async () => {
+    const fetchListings = vi.fn((_search: TradeSearchRef, ids: string[]) =>
+      Promise.resolve({ listings: [], unfetched: ids, rejected: [] }),
+    );
+    const engine = new WsEngine(
+      loadConfig({ LIVE_FETCH_HOLD_MS: '10', LIVE_FETCH_MAX_ATTEMPTS: '2' }),
+      { fetchListings },
+      () => null,
+      { allowWsConnect: () => true, hasHttpHeadroom: () => true },
+      { record: vi.fn() },
+    );
+    const internal = engine as unknown as WsEngineInternals;
+    const onDropped = vi.fn();
+    internal.context = { search: SEARCH, query: {}, correlationId: 'cid' };
+    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn(), onDropped };
+
+    internal.handleMessage(frame('h.a.s'));
+
+    await vi.waitFor(() => expect(onDropped).toHaveBeenCalledExactlyOnceWith(1));
+    expect(fetchListings).toHaveBeenCalledTimes(2);
   });
 });

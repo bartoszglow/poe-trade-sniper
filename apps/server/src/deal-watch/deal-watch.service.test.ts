@@ -117,6 +117,7 @@ function createHarness(
         status: 'active',
         statusDetail: null,
         hitCount: 0,
+        missedCount: 0,
         lastHitAt: null,
       };
     }),
@@ -132,6 +133,7 @@ function createHarness(
           status: 'active',
           statusDetail: null,
           hitCount: 0,
+          missedCount: 0,
           lastHitAt: null,
         };
       },
@@ -143,6 +145,7 @@ function createHarness(
         status: 'active',
         statusDetail: null,
         hitCount: 0,
+        missedCount: 0,
         lastHitAt: null,
       },
     ]),

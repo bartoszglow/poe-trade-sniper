@@ -24,6 +24,7 @@ type WsConfig = Pick<
   | 'WS_RECONNECT_JITTER_RATIO'
   | 'MAX_FRESH_IDS_PER_TICK'
   | 'LIVE_FETCH_HOLD_MS'
+  | 'LIVE_FETCH_MAX_ATTEMPTS'
 >;
 
 /**
@@ -79,6 +80,8 @@ export class WsEngine implements DetectionEngine {
   /** Ids buffered from live frames, drained in one in-flight fetch (burst coalescing). */
   private pendingIds: string[] = [];
   private fetchInFlight = false;
+  /** Failed tries per queued key; an entry exists only while a key is being retried. */
+  private readonly fetchAttempts = new Map<string, number>();
   /** Last listing-frame timestamp — for the reaction-time / burst-size debug log. */
   private lastListingFrameAtMs = 0;
 
@@ -104,6 +107,7 @@ export class WsEngine implements DetectionEngine {
     this.socket?.terminate();
     this.socket = null;
     this.pendingIds = [];
+    this.fetchAttempts.clear();
     this.callbacks?.onStatus('stopped', null);
   }
 
@@ -262,7 +266,7 @@ export class WsEngine implements DetectionEngine {
     try {
       while (this.pendingIds.length > 0 && !this.stopped) {
         if (!this.connectGate.hasHttpHeadroom()) {
-          await new Promise((resolve) => setTimeout(resolve, this.config.LIVE_FETCH_HOLD_MS));
+          await this.hold();
           continue;
         }
         const [batch = []] = splitIntoFetchBatches(
@@ -271,24 +275,57 @@ export class WsEngine implements DetectionEngine {
         );
         this.pendingIds.splice(0, batch.length);
         try {
-          const listings = await this.tradeApi.fetchListings(
+          const { listings, unfetched, rejected } = await this.tradeApi.fetchListings(
             context.search,
             batch,
             context.correlationId,
           );
-          if (!this.stopped && listings.length > 0) {
-            callbacks.onListings(listings);
-          }
+          if (this.stopped) return;
+          if (listings.length > 0) callbacks.onListings(listings);
+          const givenUp = rejected.length + this.requeue(batch, unfetched);
+          if (givenUp > 0) callbacks.onDropped(givenUp);
+          if (unfetched.length > 0) await this.hold();
         } catch (error) {
           // One failed call must not strand the tokens queued behind it.
           this.logger.warn(`[${context.correlationId}] live fetch failed: ${errorMessage(error)}`);
           if (error instanceof GuardTrippedError || error instanceof NoSessionError) {
+            callbacks.onDropped(batch.length + this.pendingIds.length);
             this.pendingIds.length = 0;
+            this.fetchAttempts.clear();
+          } else {
+            const givenUp = this.requeue(batch, batch);
+            if (givenUp > 0) callbacks.onDropped(givenUp);
           }
         }
       }
     } finally {
       this.fetchInFlight = false;
     }
+  }
+
+  private hold(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.config.LIVE_FETCH_HOLD_MS));
+  }
+
+  /**
+   * Puts unanswered keys behind the newer ones. Returns how many ran out of tries
+   * and were given up on.
+   */
+  private requeue(batch: string[], unfetched: string[]): number {
+    const unanswered = new Set(unfetched);
+    let givenUp = 0;
+    for (const key of batch) {
+      const attempts = (this.fetchAttempts.get(key) ?? 0) + 1;
+      if (!unanswered.has(key)) {
+        this.fetchAttempts.delete(key);
+      } else if (attempts >= this.config.LIVE_FETCH_MAX_ATTEMPTS) {
+        this.fetchAttempts.delete(key);
+        givenUp += 1;
+      } else {
+        this.fetchAttempts.set(key, attempts);
+        this.pendingIds.push(key);
+      }
+    }
+    return givenUp;
   }
 }

@@ -405,6 +405,8 @@ export const EN = {
   'searches.archivedSection': 'Archived',
   'searches.archivedOn': 'archived {time}',
   'searches.last': 'last {time}',
+  'searches.missedTip':
+    'Detected, but the details could not be fetched. Open the search on the trade site to check.',
   'searches.marketPriceTip': 'Approximate market price · from {sample} cheapest listings',
   'searches.loginRequiredTitle': 'Log in to start sniping',
   'searches.loginRequiredBody':
@@ -1063,6 +1065,8 @@ export const PL: Record<MessageKey, string> = {
   'searches.archivedSection': 'Zarchiwizowane',
   'searches.archivedOn': 'zarchiwizowano {time}',
   'searches.last': 'ostatnie {time}',
+  'searches.missedTip':
+    'Wykryte, ale nie udało się pobrać szczegółów. Otwórz wyszukiwanie na stronie trade, żeby sprawdzić.',
   'searches.marketPriceTip': 'Przybliżona cena rynkowa · z {sample} najtańszych ofert',
   'searches.loginRequiredTitle': 'Zaloguj się, aby zacząć',
   'searches.loginRequiredBody':
@@ -1344,6 +1348,7 @@ export type PluralForms = {
 export const EN_PLURALS = {
   'searchPanel.samples': { one: '{count} sample', other: '{count} samples' },
   'searches.hitCount': { one: '{count} hit', other: '{count} hits' },
+  'searches.missedCount': { one: '{count} listing missed', other: '{count} listings missed' },
   'rooms.memberCount': { one: '{count} search', other: '{count} searches' },
   'rooms.deleteBody': {
     one: 'The room "{name}" contains {count} search. Delete it too, or move it out?',
@@ -1365,6 +1370,12 @@ export const PL_PLURALS: Record<PluralKey, PluralForms> = {
     few: '{count} trafienia',
     many: '{count} trafień',
     other: '{count} trafienia',
+  },
+  'searches.missedCount': {
+    one: '{count} oferta pominięta',
+    few: '{count} oferty pominięte',
+    many: '{count} ofert pominiętych',
+    other: '{count} oferty pominięte',
   },
   'rooms.memberCount': {
     one: '{count} wyszukiwanie',

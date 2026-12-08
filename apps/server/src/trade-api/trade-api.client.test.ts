@@ -137,10 +137,30 @@ describe('TradeApiClient', () => {
     const { client, database } = createClient(fetchStub as unknown as FetchFunction);
     try {
       const listingIds = Array.from({ length: 25 }, (_value, index) => `id${index}`);
-      const listings = await client.fetchListings(SEARCH, listingIds, 'cid');
+      const { listings } = await client.fetchListings(SEARCH, listingIds, 'cid');
       expect(fetchStub).toHaveBeenCalledTimes(3); // 10 + 10 + 5
       expect(listings).toHaveLength(25);
       expect(listings[0]?.searchId).toBe('abc123');
+    } finally {
+      database.$client.close();
+    }
+  });
+
+  it('reports the keys it could not fetch instead of dropping them', async () => {
+    const statuses = [500, 400, 429];
+    const fetchStub = vi.fn(() =>
+      Promise.resolve(new Response('', { status: statuses.shift() ?? 200 })),
+    );
+    const { client, database } = createClient(fetchStub);
+    try {
+      const tokens = ['h.a.s', 'h.b.s', 'h.c.s', 'h.d.s'];
+      const outcome = await client.fetchListings(SEARCH, tokens, 'cid');
+      expect(outcome).toEqual({
+        listings: [],
+        rejected: ['h.b.s'],
+        unfetched: ['h.a.s', 'h.c.s', 'h.d.s'],
+      });
+      expect(fetchStub).toHaveBeenCalledTimes(3);
     } finally {
       database.$client.close();
     }

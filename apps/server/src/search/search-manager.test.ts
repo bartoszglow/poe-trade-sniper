@@ -25,6 +25,8 @@ import { HitDecoratorRegistry } from './hit-decorator.js';
 import { LiveOfferRegistry } from './live-offer-registry.js';
 import { SearchManager } from './search-manager.js';
 
+const fetched = (listings: Listing[]) => ({ listings, unfetched: [], rejected: [] });
+
 const ARMED_GUARD = { tripped: false } as unknown as OutboundGuard;
 /** Gate that grants control (auto-buy allowed); the inverse refuses it. */
 const ALLOW_GATE = { canControl: () => true } as unknown as PermissionGateService;
@@ -65,7 +67,7 @@ function createManager(
   const tradeApi = {
     resolveQuery: vi.fn(() => Promise.resolve(resolvedQuery)),
     executeSearch,
-    fetchListings: vi.fn(() => Promise.resolve([] as Listing[])),
+    fetchListings: vi.fn(() => Promise.resolve(fetched([]))),
   } as unknown as TradeApiClient;
 
   // Observable persistent ws engines (one per search); poll covers the gaps.
@@ -590,18 +592,20 @@ describe('SearchManager', () => {
       // Baseline round, then a round with one fresh id.
       await manager.runSchedulerTick();
       executeSearch.mockResolvedValueOnce({ ids: ['fresh1'], total: 1, rateLimited: false });
-      (tradeApi.fetchListings as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-        {
-          listingId: 'fresh1',
-          searchId: 'AbCdEf123',
-          itemName: 'Storm Veil',
-          price: { amount: 5, currency: 'divine' },
-          seller: 'seller#1',
-          hideoutToken: 'jwt',
-          item: null,
-          detectedAt: '2026-06-12T10:00:00.000Z',
-        },
-      ]);
+      (tradeApi.fetchListings as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+        fetched([
+          {
+            listingId: 'fresh1',
+            searchId: 'AbCdEf123',
+            itemName: 'Storm Veil',
+            price: { amount: 5, currency: 'divine' },
+            seller: 'seller#1',
+            hideoutToken: 'jwt',
+            item: null,
+            detectedAt: '2026-06-12T10:00:00.000Z',
+          },
+        ]),
+      );
       await manager.runSchedulerTick();
 
       const hitRows = database.$client
@@ -811,7 +815,7 @@ describe('SearchManager', () => {
       };
       // Arg-based mock: the tier-1 fetch (by the old id) resolves the offer with a token.
       vi.mocked(tradeApi.fetchListings).mockImplementation((_search, ids) =>
-        Promise.resolve(ids.includes('old-id') ? [target] : []),
+        Promise.resolve(fetched(ids.includes('old-id') ? [target] : [])),
       );
       const result = await manager.refreshListing('AbCdEf001', 'old-id', offerKey(target));
       expect(result).toBe(target);
@@ -837,7 +841,7 @@ describe('SearchManager', () => {
       };
       // Tier 1 (old id) finds nothing; the re-search returns a new id whose fetch matches.
       vi.mocked(tradeApi.fetchListings).mockImplementation((_search, ids) =>
-        Promise.resolve(ids.includes('reserved-id') ? [target] : []),
+        Promise.resolve(fetched(ids.includes('reserved-id') ? [target] : [])),
       );
       executeSearch.mockResolvedValue({ ids: ['reserved-id'], total: 1, rateLimited: false });
       const result = await manager.refreshListing('AbCdEf001', 'old-id', offerKey(target));
@@ -1896,7 +1900,7 @@ describe('SearchManager', () => {
             create: () =>
               new PollEngine(loadConfig({}), {
                 executeSearch: () => Promise.resolve({ ids: [], total: 0, rateLimited: false }),
-                fetchListings: () => Promise.resolve([]),
+                fetchListings: () => Promise.resolve(fetched([])),
               }),
           },
         ],

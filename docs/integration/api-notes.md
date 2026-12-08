@@ -375,6 +375,12 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
   profile page) → 200 with the **PoE1** characters (`realm: "pc"`): the parameter is ignored.
   The profile page's realm selector offers only PoE 1.
 
+## Which fetch failures are worth retrying (assumption, 2026-12-08)
+
+- `TODO(verify)`: the app retries `/fetch` on 403, 405, 429 and 5xx and gives up on other
+  4xx. Only 400 (joined live tokens) and 429 have been observed on this endpoint; 405 was seen
+  on `POST /search` during a short outage.
+
 ## Adding entries
 
 New discovery → add a row/bullet **with date + how it was observed** in the

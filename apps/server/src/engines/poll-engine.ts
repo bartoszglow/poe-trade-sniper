@@ -71,12 +71,9 @@ export class PollEngine implements DetectionEngine {
     }
 
     const freshIds = execution.ids.filter((listingId) => !this.seenListingIds.has(listingId));
-    for (const listingId of freshIds) {
-      this.seenListingIds.add(listingId);
-    }
-    this.evictOverCap();
 
     if (this.baseline) {
+      this.markSeen(freshIds);
       // First round only marks the current page as seen — alerting on it
       // would replay listings that existed before the search was added.
       this.baseline = false;
@@ -88,11 +85,16 @@ export class PollEngine implements DetectionEngine {
     if (freshIds.length === 0) return;
 
     const idsToFetch = freshIds.slice(0, this.config.MAX_FRESH_IDS_PER_TICK);
-    const listings: Listing[] = await this.tradeApi.fetchListings(
+    const { listings, unfetched, rejected } = await this.tradeApi.fetchListings(
       search,
       idsToFetch,
       correlationId,
     );
+    // Only what is settled counts as seen: ids over the cap or left unanswered
+    // are picked up by a later tick.
+    const pending = new Set(unfetched);
+    this.markSeen(idsToFetch.filter((listingId) => !pending.has(listingId)));
+    if (this.running && rejected.length > 0) this.callbacks.onDropped(rejected.length);
     const newListings = listings.filter((listing) => this.isListedSinceBaseline(listing));
     if (this.running && newListings.length > 0) {
       this.callbacks.onListings(newListings);
@@ -109,6 +111,13 @@ export class PollEngine implements DetectionEngine {
     const listedAtMs = Date.parse(listing.listedAt ?? '');
     if (Number.isNaN(listedAtMs)) return true;
     return listedAtMs >= this.baselineAtMs - this.config.POLL_LISTING_AGE_SLACK_MS;
+  }
+
+  private markSeen(listingIds: string[]): void {
+    for (const listingId of listingIds) {
+      this.seenListingIds.add(listingId);
+    }
+    this.evictOverCap();
   }
 
   /** Insertion-order eviction keeps memory bounded on long-running searches. */

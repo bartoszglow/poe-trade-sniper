@@ -12,6 +12,8 @@ export interface EngineContext {
 export interface EngineCallbacks {
   onListings(listings: Listing[]): void;
   onStatus(status: EngineStatus, detail: string | null): void;
+  /** Detected listings given up on — the operator must be able to see the loss. */
+  onDropped(count: number): void;
 }
 
 /**

@@ -145,6 +145,8 @@ export const envSchema = z.object({
   GUARD_DEFERRABLE_HTTP_SHARE: z.coerce.number().min(0.1).max(1).default(0.8),
   /** How long a queued live fetch waits before asking the guard again. */
   LIVE_FETCH_HOLD_MS: z.coerce.number().int().min(10).default(1_000),
+  /** Tries per queued live fetch before the listing is reported as missed. */
+  LIVE_FETCH_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(3),
   /**
    * How much older than the poll's first round a listing may be and still count
    * as new. Covers indexing lag and clock skew.

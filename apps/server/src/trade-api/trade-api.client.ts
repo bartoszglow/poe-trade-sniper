@@ -67,6 +67,19 @@ export class TradeApiError extends Error {
   }
 }
 
+export interface FetchOutcome {
+  listings: Listing[];
+  /** Keys that got no answer for a passing reason. */
+  unfetched: string[];
+  /** Keys that will not yield a listing, however often asked. */
+  rejected: string[];
+}
+
+/** Statuses that can clear on their own (403/405 seen during short GGG outages). */
+function isRetryableFetchStatus(status: number): boolean {
+  return status === 403 || status === 405 || status === 429 || status >= 500;
+}
+
 export class NoSessionError extends Error {
   constructor() {
     super('no PoE session — import or paste cookies first');
@@ -181,50 +194,71 @@ export class TradeApiClient {
     };
   }
 
-  /** Batched /fetch (see fetch-batches.ts for what may share a call), governor-spaced. */
+  /**
+   * Batched /fetch (see fetch-batches.ts for what may share a call), governor-spaced.
+   * Never loses a key silently: whatever yields no listing for a fault comes back as
+   * `unfetched` (worth another try) or `rejected` (final). A key GGG simply has no
+   * listing for any more is neither.
+   */
   async fetchListings(
     search: TradeSearchRef,
     listingIds: string[],
     correlationId: string,
-  ): Promise<Listing[]> {
-    const listings: Listing[] = [];
-    for (const batch of splitIntoFetchBatches(listingIds, this.config.FETCH_BATCH_SIZE)) {
+  ): Promise<FetchOutcome> {
+    const outcome: FetchOutcome = { listings: [], unfetched: [], rejected: [] };
+    const batches = splitIntoFetchBatches(listingIds, this.config.FETCH_BATCH_SIZE);
+    for (const [batchIndex, batch] of batches.entries()) {
       const url = `${this.config.POE_BASE_URL}/api/trade2/fetch/${batch.join(',')}?query=${search.searchId}&realm=${search.realm}`;
-      const response = await this.request(
-        POLICY_FETCH,
-        this.config.FETCH_SPACING_MS,
-        url,
-        {},
-        correlationId,
-      );
-      if (response.status === 429) {
-        // Governor is paused already; the remainder of this round is dropped —
-        // the next poll re-detects anything missed (ids stay unseen).
-        this.logger.warn(`[${correlationId}] fetch rate-limited — dropping rest of round`);
-        break;
-      }
-      if (!response.ok) {
-        this.logger.warn(`[${correlationId}] fetch failed: HTTP ${response.status}`);
+      let payload: { result?: unknown[] };
+      try {
+        const response = await this.request(
+          POLICY_FETCH,
+          this.config.FETCH_SPACING_MS,
+          url,
+          {},
+          correlationId,
+        );
+        if (response.status === 429) {
+          // Governor is paused already; leave this batch and the rest to the caller.
+          this.logger.warn(`[${correlationId}] fetch rate-limited`);
+          outcome.unfetched.push(...batches.slice(batchIndex).flat());
+          break;
+        }
+        if (!response.ok) {
+          this.logger.warn(`[${correlationId}] fetch failed: HTTP ${response.status}`);
+          const target = isRetryableFetchStatus(response.status)
+            ? outcome.unfetched
+            : outcome.rejected;
+          target.push(...batch);
+          continue;
+        }
+        payload = (await response.json()) as { result?: unknown[] };
+      } catch (error) {
+        // These two stop all traffic; the caller must know, not retry.
+        if (error instanceof GuardTrippedError || error instanceof NoSessionError) throw error;
+        this.logger.warn(`[${correlationId}] fetch failed: ${errorMessage(error)}`);
+        outcome.unfetched.push(...batch);
         continue;
       }
-      const payload = (await response.json()) as { result?: unknown[] };
       const detectedAt = new Date().toISOString();
       for (const entry of payload.result ?? []) {
+        if (entry === null) continue;
         // One malformed listing from the undocumented GGG payload must never
         // take down detection — log the offender (id only, no body) and skip.
         // TODO(verify): capture the real shape that breaks the normalizer and
         // teach it to parse it (docs/integration/api-notes.md).
         try {
-          listings.push(normalizeListing(entry, search.searchId, detectedAt));
+          outcome.listings.push(normalizeListing(entry, search.searchId, detectedAt));
         } catch (error) {
-          const listingId = (entry as { id?: string } | null)?.id ?? '(unknown)';
+          const listingId = (entry as { id?: string }).id ?? '(unknown)';
           this.logger.warn(
             `[${correlationId}] skipped unparseable listing ${listingId}: ${errorMessage(error)}`,
           );
+          outcome.rejected.push(listingId);
         }
       }
     }
-    return listings;
+    return outcome;
   }
 
   /**

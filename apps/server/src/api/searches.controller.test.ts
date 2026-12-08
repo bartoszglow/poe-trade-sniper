@@ -25,6 +25,7 @@ function runtimeInfo(id: string): SearchRuntimeInfo {
     statusDetail: null,
     degradedSince: null,
     hitCount: 0,
+    missedCount: 0,
     lastHitAt: null,
     marketPrice: null,
   };
