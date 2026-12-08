@@ -1381,7 +1381,13 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         // search that won't heal; it waits for an explicit operator act (Restart /
         // its own toggle). The DURABLE marker (review F1) survives gate round-trips
         // so a bulk reopen can't revive it.
-        if (health.recoveryAttempts >= this.config.DEGRADED_MAX_RECOVERY_ATTEMPTS) {
+        // Never for 1013: that is GGG asking everyone to wait, not this search being
+        // broken — halting would also end the poll that covers it (#12). It keeps
+        // retrying on the last rung.
+        if (
+          health.recoveryAttempts >= this.config.DEGRADED_MAX_RECOVERY_ATTEMPTS &&
+          health.lastDetail !== WS_RATE_LIMITED_DETAIL
+        ) {
           health.halted = true;
           this.stopEngines(watcher);
           this.publishEngineStatus(watcher, 'halted', health.lastDetail);

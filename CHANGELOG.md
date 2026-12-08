@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   searches from the moment the socket was lost and runs one last round when it
   returns. A failed history write no longer swallows the alert, and listings that
   cannot be delivered are counted as missed.
+- **A long live outage no longer ends with every search halted.** While the trade
+  site is asking clients to wait, searches keep polling and keep retrying.
 - **Travel no longer fires at the wrong moment.** Queued travels stop when a Buy
   starts or auto-travel is switched off, and a Buy click that failed no longer
   carries over to a later Travel.

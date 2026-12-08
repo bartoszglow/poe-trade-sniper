@@ -1348,7 +1348,7 @@ describe('SearchManager', () => {
       }
     });
 
-    it('exhausts the ladder into HALTED; only an explicit act revives it (plan 44)', async () => {
+    it('never halts a 1013 wait, so poll keeps covering (#12)', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       const { manager, database, wsEngines } = createManager({
         env: { DEGRADED_MAX_RECOVERY_ATTEMPTS: '1' },
@@ -1356,6 +1356,30 @@ describe('SearchManager', () => {
       try {
         await manager.add('AbCdEf001', {});
         wsEngines[0]!.callbacks!.onStatus('degraded', 'ws-rate-limited');
+        for (let round = 0; round < 4; round += 1) {
+          vi.setSystemTime(Date.now() + 1_800_001);
+          await manager.runSchedulerTick();
+          wsEngines.at(-1)!.callbacks!.onStatus('degraded', 'ws-rate-limited');
+        }
+        expect(manager.list()[0]!.status).not.toBe('halted');
+        expect(manager.list()[0]!.engine).toBe('poll');
+      } finally {
+        vi.useRealTimers();
+        manager.onApplicationShutdown();
+        database.$client.close();
+      }
+    });
+
+    it('exhausts the ladder into HALTED; only an explicit act revives it (plan 44)', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { manager, database, wsEngines } = createManager({
+        env: { DEGRADED_MAX_RECOVERY_ATTEMPTS: '1' },
+      });
+      try {
+        await manager.add('AbCdEf001', {});
+        for (let drop = 0; drop < 3; drop += 1) {
+          wsEngines[0]!.callbacks!.onStatus('degraded', 'ws-reconnecting');
+        }
 
         // Rung 0 elapses -> recovery attempt #1.
         vi.setSystemTime(Date.now() + 300_001);
@@ -1394,7 +1418,9 @@ describe('SearchManager', () => {
         await manager.add('AbCdEf001', {});
         const roomId = manager.createRoom('R').rooms[0]!.id;
         manager.reorder([{ kind: 'room', id: roomId, searchIds: ['AbCdEf001'] }]);
-        wsEngines[0]!.callbacks!.onStatus('degraded', 'ws-rate-limited');
+        for (let drop = 0; drop < 3; drop += 1) {
+          wsEngines[0]!.callbacks!.onStatus('degraded', 'ws-reconnecting');
+        }
         vi.setSystemTime(Date.now() + 300_001);
         await manager.runSchedulerTick(); // attempt #1
         vi.setSystemTime(Date.now() + 600_001);
