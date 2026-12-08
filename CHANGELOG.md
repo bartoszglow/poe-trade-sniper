@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   queued behind the first one vanished without a trace.
 - **Old listings no longer show up as new** while the app is polling because the
   live socket dropped.
+- **Rate limits are respected on every bucket, without hours-long standstills.**
+  Near a limit the app now spaces requests out, a lockout on searches no longer
+  freezes travel for as long, and the status bar says when it is waiting.
 - **The safety guard no longer trips when the trade site drops many connections at
   once** (such as its daily restart). Reconnects now queue at a safe rate, with
   polling covering the searches that are still waiting.

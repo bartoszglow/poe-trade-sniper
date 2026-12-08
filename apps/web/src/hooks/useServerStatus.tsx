@@ -26,6 +26,8 @@ export interface ServerStatus {
   session: SessionPublicStatus;
   rateLimit: {
     pausedUntil: string | null;
+    /** Policies being paced, with the time their wait ends. */
+    held?: Record<string, string>;
     policies: Record<string, RateLimitSnapshot>;
   };
   searches: { total: number; byStatus: Record<string, number> };

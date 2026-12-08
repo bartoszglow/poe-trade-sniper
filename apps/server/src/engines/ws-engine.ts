@@ -25,6 +25,7 @@ type WsConfig = Pick<
   | 'MAX_FRESH_IDS_PER_TICK'
   | 'LIVE_FETCH_HOLD_MS'
   | 'LIVE_FETCH_MAX_ATTEMPTS'
+  | 'LIVE_QUEUE_MAX'
 >;
 
 /**
@@ -262,7 +263,13 @@ export class WsEngine implements DetectionEngine {
     // carries a live token that must be fetched alone (fetch-batches.ts), so a burst of k
     // frames costs k governor-spaced calls, and each result is delivered as it arrives.
     // Legacy plain ids still share a call. The FIRST frame fires immediately.
-    this.pendingIds.push(...newIds);
+    // Newest first: when the budget is tight, the freshest listing is the one still buyable.
+    this.pendingIds.unshift(...newIds);
+    const overflow = this.pendingIds.splice(this.config.LIVE_QUEUE_MAX);
+    if (overflow.length > 0) {
+      for (const key of overflow) this.fetchAttempts.delete(key);
+      this.callbacks.onDropped(overflow.length);
+    }
     void this.drainPendingFetches();
   }
 

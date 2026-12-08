@@ -74,23 +74,35 @@ export function effectiveCap(ruleMaxHits: number, aggressivenessPercent: number)
   return Math.max(1, Math.floor((ruleMaxHits * aggressivenessPercent) / 100));
 }
 
+export interface RateLimitPace {
+  /** Gap to leave before the next request under this policy. */
+  waitMs: number;
+  /** The bucket that asks for it. */
+  rule: RateLimitRule;
+}
+
 /**
- * True when any bucket has reached our effective ceiling (GGG's cap scaled by
- * aggressiveness) — the caller should hold off for the bucket's period instead
- * of risking a stacking lockout. At aggressiveness 100 this is GGG's raw cap;
- * lower holds earlier, higher (risk zone) effectively never holds.
+ * The slowest pace any bucket asks for, or null while all of them have room.
+ * A bucket at our effective ceiling spreads what is left under GGG's own cap
+ * over one period, so the cap cannot be passed however GGG counts the window.
+ * A restriction GGG reports as running is waited out. Every bucket is checked:
+ * a short one clearing says nothing about a long one.
  */
-export function isNearLimit(
+export function paceFor(
   snapshot: RateLimitSnapshot,
   aggressivenessPercent: number,
-): RateLimitRule | null {
+): RateLimitPace | null {
+  let slowest: RateLimitPace | null = null;
   for (let index = 0; index < snapshot.states.length; index += 1) {
     const state = snapshot.states[index];
     const rule = snapshot.rules[index];
     if (!state || !rule) continue;
+    let waitMs = state.restrictionSeconds * 1000;
     if (state.maxHits >= effectiveCap(rule.maxHits, aggressivenessPercent)) {
-      return rule;
+      const remaining = Math.max(1, rule.maxHits - state.maxHits);
+      waitMs = Math.max(waitMs, Math.ceil((rule.periodSeconds * 1000) / remaining));
     }
+    if (waitMs > 0 && (slowest === null || waitMs > slowest.waitMs)) slowest = { waitMs, rule };
   }
-  return null;
+  return slowest;
 }

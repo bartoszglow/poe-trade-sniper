@@ -129,6 +129,7 @@ export const EN = {
   'status.sessionInvalid': 'session invalid',
   'status.sessionUnprobed': 'session unprobed',
   'status.rateLimitedUntil': 'rate-limited until {time}',
+  'status.pacedUntil': 'near the request limit, waiting until {time}',
   'status.searchBudget': 'search {budget}',
   'status.travelQueue': 'travel queue: {count}',
 
@@ -791,6 +792,7 @@ export const PL: Record<MessageKey, string> = {
   'status.sessionInvalid': 'sesja nieważna',
   'status.sessionUnprobed': 'sesja niezweryfikowana',
   'status.rateLimitedUntil': 'limit zapytań do {time}',
+  'status.pacedUntil': 'blisko limitu zapytań, czekam do {time}',
   'status.searchBudget': 'wyszukiwanie {budget}',
   'status.travelQueue': 'kolejka podróży: {count}',
 

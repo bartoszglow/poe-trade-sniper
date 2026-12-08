@@ -42,11 +42,22 @@ function sessionDot(serverStatus: ServerStatus | null): {
 }
 
 /** Bottom status strip — the desktop-app home for operational state. */
+/** Only waits long enough for the operator to feel are worth showing. */
+const VISIBLE_WAIT_MS = 15_000;
+
+function longestWait(held: Record<string, string> | undefined): string | null {
+  const latest = Object.values(held ?? {})
+    .sort()
+    .at(-1);
+  return latest && Date.parse(latest) - Date.now() > VISIBLE_WAIT_MS ? latest : null;
+}
+
 export function StatusBar({ serverHealthy, serverVersion, serverStatus }: StatusBarProps) {
   const t = useT();
   const budget = formatSearchBudget(serverStatus);
   const paused = serverStatus?.rateLimit.pausedUntil ?? null;
   const travelQueue = serverStatus?.travel.queueLength ?? 0;
+  const slowedUntil = longestWait(serverStatus?.rateLimit.held);
   const session = sessionDot(serverStatus);
 
   return (
@@ -65,6 +76,10 @@ export function StatusBar({ serverHealthy, serverVersion, serverStatus }: Status
       {paused ? (
         <span className="text-danger">
           {t('status.rateLimitedUntil', { time: new Date(paused).toLocaleTimeString() })}
+        </span>
+      ) : slowedUntil ? (
+        <span className="text-warn">
+          {t('status.pacedUntil', { time: new Date(slowedUntil).toLocaleTimeString() })}
         </span>
       ) : (
         <span className="text-ink-faint">

@@ -381,6 +381,14 @@ whisper_token`) — partially closes the 2026-06-24 `TODO(verify)` (key exists;
   4xx. Only 400 (joined live tokens) and 429 have been observed on this endpoint; 405 was seen
   on `POST /search` during a short outage.
 
+## Rate-limit rules seen 2026-12-07/08, and lockout scope
+
+- From response headers in the network log. Search (Ip): `5:10:60,15:60:300,30:300:1800,600:21600:3600`.
+  Fetch: Account `6:4:10`; Ip `12:4:60,16:12:60,100:300:300,1000:10800:1800`.
+- `TODO(verify)`: a 429 lockout is per policy. The app now locks only that policy and gives the
+  others `RATE_LIMIT_COOLDOWN_MS`. Proof: after a search 429, read the restricted field of the next
+  fetch response's state header.
+
 ## Adding entries
 
 New discovery → add a row/bullet **with date + how it was observed** in the

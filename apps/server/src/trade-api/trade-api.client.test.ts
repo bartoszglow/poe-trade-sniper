@@ -47,7 +47,7 @@ function createClient(fetchStub: FetchFunction, withSession = true) {
   const client = new TradeApiClient(
     config,
     sessionService,
-    new RateLimitGovernor(stubSettings),
+    new RateLimitGovernor(stubSettings, config),
     new OutboundGuard(config, new RealtimeBus(), stubSettings),
     new NetworkLog(config, new RealtimeBus()),
     fetchStub,

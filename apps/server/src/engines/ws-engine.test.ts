@@ -17,7 +17,7 @@ interface WsEngineInternals {
 }
 
 describe('WsEngine bursts', () => {
-  it('fires the first token at once, then fetches queued tokens one per call', async () => {
+  it('fires the first token at once, then queued tokens one per call, newest first', async () => {
     const config = loadConfig({});
     const fetchCalls: string[][] = [];
     let releaseFirst: () => void = () => {};
@@ -49,7 +49,7 @@ describe('WsEngine bursts', () => {
 
     releaseFirst();
     // Two tokens in one URL is HTTP 400 and loses both, so they never share a call.
-    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s'], ['h.c.s']]));
+    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.c.s'], ['h.b.s']]));
   });
 
   it('holds the queue without headroom and retries a failed call behind the rest', async () => {
@@ -77,7 +77,7 @@ describe('WsEngine bursts', () => {
     expect(fetchCalls).toEqual([]);
 
     headroom = true;
-    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.a.s'], ['h.b.s'], ['h.a.s']]));
+    await vi.waitFor(() => expect(fetchCalls).toEqual([['h.b.s'], ['h.a.s'], ['h.b.s']]));
   });
 
   it('gives up after the last try and reports the loss', async () => {

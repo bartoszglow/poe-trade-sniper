@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   effectiveCap,
-  isNearLimit,
+  paceFor,
   parseRateLimitHeaders,
   parseRuleTriplets,
 } from './rate-limit-headers.js';
@@ -65,7 +65,7 @@ describe('effectiveCap', () => {
   });
 });
 
-describe('isNearLimit', () => {
+describe('paceFor', () => {
   const rules = [
     { maxHits: 8, periodSeconds: 10, restrictionSeconds: 60 },
     { maxHits: 60, periodSeconds: 300, restrictionSeconds: 1800 },
@@ -76,21 +76,28 @@ describe('isNearLimit', () => {
   ];
 
   it('at A=100 flags a bucket that has reached GGG’s raw cap', () => {
-    expect(isNearLimit({ policyName: 'p', rules, states: stateAt(8, 10) }, 100)).toEqual(rules[0]);
+    expect(paceFor({ policyName: 'p', rules, states: stateAt(8, 10) }, 100)?.rule).toEqual(
+      rules[0],
+    );
     // one below the cap is still clear at 100
-    expect(isNearLimit({ policyName: 'p', rules, states: stateAt(7, 10) }, 100)).toBeNull();
+    expect(paceFor({ policyName: 'p', rules, states: stateAt(7, 10) }, 100)).toBeNull();
   });
 
   it('at A=85 flags earlier — the effective ceiling of an 8-cap bucket is 7', () => {
-    expect(isNearLimit({ policyName: 'p', rules, states: stateAt(7, 10) }, 85)).toEqual(rules[0]);
+    expect(paceFor({ policyName: 'p', rules, states: stateAt(7, 10) }, 85)?.rule).toEqual(rules[0]);
   });
 
   it('at A=120 (risk zone) stays quiet even at the raw cap', () => {
     // effectiveCap(8,120)=10 > 8 — never holds; the 429 path is the only brake.
-    expect(isNearLimit({ policyName: 'p', rules, states: stateAt(8, 10) }, 120)).toBeNull();
+    expect(paceFor({ policyName: 'p', rules, states: stateAt(8, 10) }, 120)).toBeNull();
   });
 
   it('stays quiet with headroom everywhere', () => {
-    expect(isNearLimit({ policyName: 'p', rules, states: stateAt(2, 10) }, 100)).toBeNull();
+    expect(paceFor({ policyName: 'p', rules, states: stateAt(2, 10) }, 100)).toBeNull();
+  });
+
+  it('waits out a restriction GGG reports as running', () => {
+    const states = [{ maxHits: 1, periodSeconds: 10, restrictionSeconds: 45 }];
+    expect(paceFor({ policyName: 'p', rules, states }, 100)?.waitMs).toBe(45_000);
   });
 });
