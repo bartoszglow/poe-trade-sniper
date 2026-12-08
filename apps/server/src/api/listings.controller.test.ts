@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { TradeApiClient } from '../trade-api/trade-api.client.js';
+import { GuardTrippedError, type TradeApiClient } from '../trade-api/trade-api.client.js';
 import { ListingsController } from './listings.controller.js';
 
 const ENTRY = {
@@ -43,6 +43,23 @@ describe('ListingsController', () => {
       deferrable: true,
       known: [],
     });
+  });
+
+  it('drops listings sold meanwhile and rejects a read that brought nothing else', async () => {
+    const some = createController({ entries: [null, ENTRY], total: 2, rateLimited: false });
+    const answer = await some.controller.read({ query: {}, league: 'Standard' });
+    expect(answer.listings.map((row) => row.id)).toEqual(['a']);
+
+    const none = createController({ entries: [null], total: 1, rateLimited: false });
+    const rejected = none.controller.read({ query: {}, league: 'Standard' });
+    await expect(rejected).rejects.toThrow('no listing');
+  });
+
+  it('tells a tripped guard apart from a rate limit', async () => {
+    const searchAndFetch = vi.fn().mockRejectedValue(new GuardTrippedError());
+    const controller = new ListingsController({ searchAndFetch } as unknown as TradeApiClient);
+    const rejected = controller.read({ query: {}, league: 'Standard' });
+    await expect(rejected).rejects.toMatchObject({ status: 503 });
   });
 
   it('says when the trade site limits', async () => {

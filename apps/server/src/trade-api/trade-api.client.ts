@@ -87,6 +87,14 @@ export class NoSessionError extends Error {
   }
 }
 
+/** Background work gave up waiting for room: live traffic is using the budget. */
+export class BusyError extends Error {
+  constructor() {
+    super('the app is busy with live traffic — retry later');
+    this.name = 'BusyError';
+  }
+}
+
 export class GuardTrippedError extends Error {
   constructor() {
     super('safety guard tripped — all GGG traffic halted until operator reset');
@@ -129,6 +137,7 @@ export function searchPageUrl(baseUrl: string, search: TradeSearchRef): string {
 export class TradeApiClient {
   private readonly logger = new Logger(TradeApiClient.name);
   private readonly fetchFn: FetchFunction;
+  private lastDeferrableFetchMs = 0;
 
   // Explicit @Inject on every param: tsx/esbuild emits no decorator metadata,
   // so implicit type-based injection breaks under the dev runner.
@@ -450,10 +459,7 @@ export class TradeApiClient {
     correlationId: string,
   ): Promise<{ entries: unknown[]; total: number; rateLimited: boolean }> {
     const limited = { entries: [], total: 0, rateLimited: true };
-    const spacingMs = deferrable
-      ? Math.max(this.config.FETCH_SPACING_MS, DEFERRABLE_FETCH_SPACING_MS)
-      : this.config.FETCH_SPACING_MS;
-    if (deferrable && !(await this.waitForGuardRoom())) return limited;
+    if (deferrable) await this.waitForBackgroundTurn(0);
     const searchUrl = `${this.config.POE_BASE_URL}/api/trade2/search/${realm}/${encodeURIComponent(league)}`;
     const searchResponse = await this.request(
       POLICY_SEARCH,
@@ -487,12 +493,12 @@ export class TradeApiClient {
     // deeper samples chunk into spaced calls like the detection path's fetchListings.
     const entries: unknown[] = [];
     for (let offset = 0; offset < ids.length; offset += FETCH_IDS_PER_CALL) {
-      if (deferrable && !(await this.waitForGuardRoom())) return limited;
+      if (deferrable) await this.waitForBackgroundTurn(DEFERRABLE_FETCH_SPACING_MS);
       const chunk = ids.slice(offset, offset + FETCH_IDS_PER_CALL);
       const fetchUrl = `${this.config.POE_BASE_URL}/api/trade2/fetch/${chunk.join(',')}?query=${searchPayload.id}&realm=${realm}`;
       const fetchResponse = await this.request(
         POLICY_FETCH,
-        spacingMs,
+        this.config.FETCH_SPACING_MS,
         fetchUrl,
         {},
         correlationId,
@@ -510,14 +516,22 @@ export class TradeApiClient {
     return { entries, total: searchPayload.total ?? entries.length, rateLimited: false };
   }
 
-  /** False when no room appeared within a guard window (or the guard is tripped). */
-  private async waitForGuardRoom(): Promise<boolean> {
+  /**
+   * Holds background work OUTSIDE the governor's queue, so that a live fetch never
+   * waits behind it: first its own gap, then room under the guard. Throws when the
+   * guard is tripped, or when no room appears within a guard window.
+   */
+  private async waitForBackgroundTurn(gapMs: number): Promise<void> {
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const gapLeft = this.lastDeferrableFetchMs + gapMs - Date.now();
+    if (gapLeft > 0) await pause(gapLeft);
     const deadline = Date.now() + GUARD_WINDOW_MS;
-    while (!this.guard.hasHttpHeadroom()) {
-      if (this.guard.tripped || Date.now() >= deadline) return false;
-      await new Promise((resolve) => setTimeout(resolve, this.config.LIVE_FETCH_HOLD_MS));
+    while (!this.guard.hasBackgroundRoom()) {
+      if (this.guard.tripped) throw new GuardTrippedError();
+      if (Date.now() >= deadline) throw new BusyError();
+      await pause(this.config.LIVE_FETCH_HOLD_MS);
     }
-    return true;
+    if (gapMs > 0) this.lastDeferrableFetchMs = Date.now();
   }
 
   /**

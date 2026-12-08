@@ -70,8 +70,16 @@ export class OutboundGuard {
    * first, so that it slows down instead of tripping the watchdog.
    */
   hasHttpHeadroom(): boolean {
-    const ceiling = this.effectiveHttpCeiling() * this.config.GUARD_DEFERRABLE_HTTP_SHARE;
-    return this.status().httpInLastMinute < ceiling;
+    return this.isUnderShare(this.config.GUARD_DEFERRABLE_HTTP_SHARE);
+  }
+
+  /** Lower than the live burst's share, so background reads always yield to it. */
+  hasBackgroundRoom(): boolean {
+    return !this.tripped && this.isUnderShare(this.config.GUARD_BACKGROUND_HTTP_SHARE);
+  }
+
+  private isUnderShare(share: number): boolean {
+    return this.status().httpInLastMinute < this.effectiveHttpCeiling() * share;
   }
 
   /**
