@@ -396,6 +396,14 @@ that expiry must be detected with GET-resolve hold for **short slugs only**. A s
 carries its query, resolves nowhere (404 by design) and has nothing to expire. It does not carry
 `sort`.
 
+## One account's public tabs through search (2026-12-08)
+
+- Observed from a logged-in browser: a search with `trade_filters.account` and
+  `sale_type: any` lists everything in that account's public tabs, priced or not. Fetch results
+  carry `item.stackSize` and `listing.stash` (`name`, `x`, `y`). One search returns 100 ids.
+- `TODO(verify)`: `sort: {indexed: 'asc'}` as the second half of a read of 101–200 results.
+- The default sale type hides unpriced items; the live socket never pushes them.
+
 ## Adding entries
 
 New discovery → add a row/bullet **with date + how it was observed** in the

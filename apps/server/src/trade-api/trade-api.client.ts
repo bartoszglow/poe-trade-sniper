@@ -9,7 +9,7 @@ import {
 } from '@poe-sniper/shared';
 import { APP_CONFIG, type AppConfig } from '../config/env.js';
 import { errorMessage } from '../util/error-message.js';
-import { OutboundGuard } from '../guard/outbound-guard.js';
+import { GUARD_WINDOW_MS, OutboundGuard } from '../guard/outbound-guard.js';
 import { NetworkLog } from '../network/network-log.service.js';
 import { normalizeListing } from '../items/item-normalizer.js';
 import { RateLimitGovernor } from '../ratelimit/rate-limit-governor.js';
@@ -398,6 +398,44 @@ export class TradeApiClient {
     limit: number,
     correlationId: string,
   ): Promise<{ listings: RawTradeListing[]; total: number; rateLimited: boolean }> {
+    const { entries, total, rateLimited } = await this.searchAndFetch(
+      'price',
+      { realm, league, query, limit },
+      correlationId,
+    );
+    const listings = (entries as (RawTradeResult | null)[]).map((entry) => ({
+      price: entry?.listing?.price
+        ? {
+            amount: entry.listing.price.amount ?? 0,
+            currency: entry.listing.price.currency ?? '',
+          }
+        : null,
+      seller: entry?.listing?.account?.name ?? null,
+      indexedAt: entry?.listing?.indexed ?? null,
+      whisper: entry?.listing?.whisper ?? null,
+    }));
+    return { listings, total, rateLimited };
+  }
+
+  /**
+   * One search and the fetch of its first `limit` results, as GGG sent them.
+   * A 429 degrades to `rateLimited` with nothing, and the caller retries whole.
+   * `deferrable` work waits for room under the runaway guard, so that a long
+   * read slows down instead of tripping it.
+   */
+  async searchAndFetch(
+    label: string,
+    {
+      realm,
+      league,
+      query,
+      limit,
+      deferrable = false,
+    }: { realm: string; league: string; query: unknown; limit: number; deferrable?: boolean },
+    correlationId: string,
+  ): Promise<{ entries: unknown[]; total: number; rateLimited: boolean }> {
+    const limited = { entries: [], total: 0, rateLimited: true };
+    if (deferrable && !(await this.waitForGuardRoom())) return limited;
     const searchUrl = `${this.config.POE_BASE_URL}/api/trade2/search/${realm}/${encodeURIComponent(league)}`;
     const searchResponse = await this.request(
       POLICY_SEARCH,
@@ -410,9 +448,12 @@ export class TradeApiClient {
       },
       correlationId,
     );
-    if (searchResponse.status === 429) return { listings: [], total: 0, rateLimited: true };
+    if (searchResponse.status === 429) return limited;
     if (!searchResponse.ok) {
-      throw new TradeApiError(searchResponse.status, `price search: HTTP ${searchResponse.status}`);
+      throw new TradeApiError(
+        searchResponse.status,
+        `${label} search: HTTP ${searchResponse.status}`,
+      );
     }
     const searchPayload = (await searchResponse.json()) as {
       id?: string;
@@ -421,14 +462,13 @@ export class TradeApiClient {
     };
     const ids = (searchPayload.result ?? []).slice(0, limit);
     if (ids.length === 0 || !searchPayload.id) {
-      return { listings: [], total: searchPayload.total ?? 0, rateLimited: false };
+      return { entries: [], total: searchPayload.total ?? 0, rateLimited: false };
     }
     // /fetch accepts at most 10 ids per call (api-notes, verified 2026-06-11) —
-    // a deeper sample (D-dw-15, up to 20) chunks into spaced calls like the
-    // detection path's fetchListings; a mid-chunk 429 degrades to rateLimited
-    // with whatever chunks already landed discarded (the caller retries whole).
-    const listings: RawTradeListing[] = [];
+    // deeper samples chunk into spaced calls like the detection path's fetchListings.
+    const entries: unknown[] = [];
     for (let offset = 0; offset < ids.length; offset += FETCH_IDS_PER_CALL) {
+      if (deferrable && !(await this.waitForGuardRoom())) return limited;
       const chunk = ids.slice(offset, offset + FETCH_IDS_PER_CALL);
       const fetchUrl = `${this.config.POE_BASE_URL}/api/trade2/fetch/${chunk.join(',')}?query=${searchPayload.id}&realm=${realm}`;
       const fetchResponse = await this.request(
@@ -438,26 +478,27 @@ export class TradeApiClient {
         {},
         correlationId,
       );
-      if (fetchResponse.status === 429) return { listings: [], total: 0, rateLimited: true };
+      if (fetchResponse.status === 429) return limited;
       if (!fetchResponse.ok) {
-        throw new TradeApiError(fetchResponse.status, `price fetch: HTTP ${fetchResponse.status}`);
+        throw new TradeApiError(
+          fetchResponse.status,
+          `${label} fetch: HTTP ${fetchResponse.status}`,
+        );
       }
-      const fetchPayload = (await fetchResponse.json()) as { result?: RawTradeResult[] };
-      for (const entry of fetchPayload.result ?? []) {
-        listings.push({
-          price: entry?.listing?.price
-            ? {
-                amount: entry.listing.price.amount ?? 0,
-                currency: entry.listing.price.currency ?? '',
-              }
-            : null,
-          seller: entry?.listing?.account?.name ?? null,
-          indexedAt: entry?.listing?.indexed ?? null,
-          whisper: entry?.listing?.whisper ?? null,
-        });
-      }
+      const fetchPayload = (await fetchResponse.json()) as { result?: unknown[] };
+      entries.push(...(fetchPayload.result ?? []));
     }
-    return { listings, total: searchPayload.total ?? listings.length, rateLimited: false };
+    return { entries, total: searchPayload.total ?? entries.length, rateLimited: false };
+  }
+
+  /** False when no room appeared within a guard window (or the guard is tripped). */
+  private async waitForGuardRoom(): Promise<boolean> {
+    const deadline = Date.now() + GUARD_WINDOW_MS;
+    while (!this.guard.hasHttpHeadroom()) {
+      if (this.guard.tripped || Date.now() >= deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, this.config.LIVE_FETCH_HOLD_MS));
+    }
+    return true;
   }
 
   /**

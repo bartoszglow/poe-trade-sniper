@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { TradeApiClient } from '../trade-api/trade-api.client.js';
+import { ListingsController } from './listings.controller.js';
+
+const ENTRY = {
+  id: 'a',
+  item: { name: '', typeLine: 'Vaal Orb', stackSize: 100 },
+  listing: { stash: { name: '$$$', x: 1, y: 2 }, indexed: '2026-12-08T00:00:00Z' },
+};
+
+function createController(result: { entries: unknown[]; total: number; rateLimited: boolean }) {
+  const searchAndFetch = vi.fn().mockResolvedValue(result);
+  const controller = new ListingsController({ searchAndFetch } as unknown as TradeApiClient);
+  return { controller, searchAndFetch };
+}
+
+describe('ListingsController', () => {
+  it('returns stack size and tab of each listing, read once and deferrably', async () => {
+    const { controller, searchAndFetch } = createController({
+      entries: [ENTRY],
+      total: 1,
+      rateLimited: false,
+    });
+    const answer = await controller.read({ query: { x: 1 }, league: 'Standard', order: 'oldest' });
+
+    expect(answer.listings).toEqual([
+      {
+        id: 'a',
+        name: '',
+        typeLine: 'Vaal Orb',
+        stackSize: 100,
+        tab: '$$$',
+        x: 1,
+        y: 2,
+        price: null,
+        indexedAt: '2026-12-08T00:00:00Z',
+      },
+    ]);
+    expect(searchAndFetch.mock.calls[0]?.[1]).toMatchObject({
+      query: { query: { x: 1 }, sort: { indexed: 'asc' } },
+      deferrable: true,
+    });
+  });
+
+  it('says when the trade site limits', async () => {
+    const { controller } = createController({ entries: [], total: 0, rateLimited: true });
+    await expect(controller.read({ query: {}, league: 'Standard' })).rejects.toThrow('rate limit');
+  });
+});

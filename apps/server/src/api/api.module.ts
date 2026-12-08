@@ -7,6 +7,7 @@ import { CorrelationIdMiddleware } from './correlation-id.middleware.js';
 import { HostGuardMiddleware } from './host-guard.middleware.js';
 import { HealthController } from './health.controller.js';
 import { LeaguesController } from './leagues.controller.js';
+import { ListingsController } from './listings.controller.js';
 import { QuerySearchController } from './query-search.controller.js';
 import { RoomsController } from './rooms.controller.js';
 import { SearchesController } from './searches.controller.js';
@@ -18,6 +19,7 @@ import { StatusController } from './status.controller.js';
   controllers: [
     HealthController,
     LeaguesController,
+    ListingsController,
     QuerySearchController,
     RoomsController,
     SearchesController,
