@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { NetworkLogEntry } from '@poe-sniper/shared';
 import { APP_CONFIG, type AppConfig } from '../config/env.js';
 import { RealtimeBus } from '../events/realtime-bus.js';
+import { redactTokens } from '../util/redact.js';
+import { appendRotating } from '../util/rotating-file.js';
 
 const LOG_FILE = 'network.log.jsonl';
 
@@ -60,19 +62,16 @@ export class NetworkLog {
   private appendToFile(entry: NetworkLogEntry): void {
     if (this.fileBroken) return;
     try {
-      this.rotateIfNeeded();
-      appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`);
+      appendRotating(
+        this.filePath,
+        redactTokens(JSON.stringify(entry)),
+        this.config.LOG_MAX_BYTES,
+        this.config.LOG_GENERATIONS,
+      );
     } catch (error) {
       // Never let logging break the request path — disable and move on.
       this.fileBroken = true;
       this.logger.warn(`network log write failed (${String(error)}) — file logging disabled`);
     }
-  }
-
-  /** Keep one rotated generation (`*.1`) once the live file passes the cap. */
-  private rotateIfNeeded(): void {
-    if (!existsSync(this.filePath)) return;
-    if (statSync(this.filePath).size < this.config.LOG_MAX_BYTES) return;
-    renameSync(this.filePath, `${this.filePath}.1`);
   }
 }

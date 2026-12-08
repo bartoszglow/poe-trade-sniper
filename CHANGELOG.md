@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot be delivered are counted as missed.
 - **A long live outage no longer ends with every search halted.** While the trade
   site is asking clients to wait, searches keep polling and keep retrying.
+- **Deal watches no longer rely on a signal the new search ids never give.**
+- **The app now keeps its own log file** (`app.log`, next to the network log, a few
+  rotations deep, without tokens), so a halt or a guard trip can be read afterwards.
 - **Travel no longer fires at the wrong moment.** Queued travels stop when a Buy
   starts or auto-travel is switched off, and a Buy click that failed no longer
   carries over to a later Travel.

@@ -28,6 +28,7 @@ export type {
   WindowRegion,
   Point,
 } from './platform/ports.js';
+import { FileLogger } from './util/file-logger.js';
 export type { PermissionKind, PermissionState } from '@poe-sniper/shared';
 
 export interface StartServerOptions {
@@ -70,6 +71,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   // Parse config before Nest boots so a bad .env dies with a readable error,
   // not a DI stack trace.
   const config = loadConfig();
+  Logger.overrideLogger(
+    new FileLogger(config.LOG_DIR, config.LOG_MAX_BYTES, config.LOG_GENERATIONS),
+  );
   // No factory = standalone (web / CLI / test). In dev, use the dev platform —
   // its permission probe is pushable, so the Electron main feeds it real macOS
   // status and the gate behaves the same as packaged (dev↔prod parity); other

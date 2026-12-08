@@ -24,6 +24,8 @@ export const envSchema = z.object({
   LOG_DIR: z.string().min(1).default('./data/logs'),
   /** Rotate the network log file once it passes this size. */
   LOG_MAX_BYTES: z.coerce.number().int().min(1_000).default(5_000_000),
+  /** Rotated log files kept beside the live one. */
+  LOG_GENERATIONS: z.coerce.number().int().min(1).default(5),
   /** Network entries kept in memory for the dev view's initial load. */
   NETWORK_LOG_RING_SIZE: z.coerce.number().int().min(1).default(500),
   /**
