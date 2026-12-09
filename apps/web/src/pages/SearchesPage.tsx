@@ -74,6 +74,8 @@ import { usePanelExpansion } from '../hooks/usePanelExpansion';
 import { useEventStream } from '../hooks/EventStreamProvider';
 import { useSearches, type AddSearchPayload, type UpdateSearchPayload } from '../hooks/useSearches';
 import { useServerStatus } from '../hooks/useServerStatus';
+import { useRateBudget } from '../hooks/useRateBudget';
+import { RateBudgetMeter } from '../components/RateBudgetMeter';
 import { useT, useTn } from '../i18n/i18n';
 import type { MessageKey } from '../i18n/messages';
 import { formatApproxMarketPrice } from '../lib/market-price';
@@ -951,6 +953,7 @@ export function SearchesPage() {
     setRoomEnabled,
   } = useSearches();
   const { paused, setDetectionPaused } = useDetection();
+  const rateBudget = useRateBudget();
   const { lastHitAtBySearchId } = useEventStream();
 
   // Local layout copy so a drag rearranges instantly (optimistic); it re-syncs from the
@@ -1276,6 +1279,9 @@ export function SearchesPage() {
               progress={gettingStarted}
               onDismiss={() => setGettingStartedDismissed(true)}
             />
+          )}
+          {rateBudget && (
+            <RateBudgetMeter budget={rateBudget} searches={searches} onUpdate={update} />
           )}
           <AddSearchForm onAdd={add} />
           {loaded && searches.length === 0 && rooms.length === 0 && (

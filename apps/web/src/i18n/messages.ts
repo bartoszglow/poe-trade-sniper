@@ -681,6 +681,30 @@ export const EN = {
   'notify.dealTitle': 'DEAL {discount} · {item}',
   'notify.dealTitlePending': 'DEAL · {item}',
   'activity.kind.deal': 'Deals',
+
+  // Rate budget meter
+  'rateBudget.title': 'GGG request budget',
+  'rateBudget.search': 'Search',
+  'rateBudget.fetch': 'Fetch',
+  'rateBudget.exchange': 'Exchange',
+  'rateBudget.notMeasured': 'not measured yet',
+  'rateBudget.asOf': 'last reported {time} ago',
+  'rateBudget.locked': 'locked {time}',
+  'rateBudget.show': 'Details',
+  'rateBudget.hide': 'Hide',
+  'rateBudget.appCeiling': '(app stops at {ceiling})',
+  'rateBudget.estimateNote':
+    "Estimate: GGG's last count plus requests the app has sent since. A browser on the same connection shows up at the next response.",
+  'rateBudget.bySearch': 'Requests by search',
+  'rateBudget.other': 'Other (price checks, listing reads, deal watch…)',
+  'rateBudget.last5': '5 min: {search} search, {fetch} fetch',
+  'rateBudget.lastHour': '1 h: {search} search, {fetch} fetch',
+  'rateBudget.calm': 'Calm',
+  'rateBudget.calmFor': 'Switch {label} to calm',
+  'rateBudget.calmTip':
+    'Switch to calm: turns auto-travel and auto-buy off. Not for deal-mode searches.',
+  'rateBudget.pause': 'Pause',
+  'rateBudget.pauseFor': 'Pause {label}',
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -1359,6 +1383,30 @@ export const PL: Record<MessageKey, string> = {
   'notify.dealTitle': 'OKAZJA {discount} · {item}',
   'notify.dealTitlePending': 'OKAZJA · {item}',
   'activity.kind.deal': 'Okazje',
+
+  // Licznik limitów zapytań
+  'rateBudget.title': 'Limit zapytań GGG',
+  'rateBudget.search': 'Search',
+  'rateBudget.fetch': 'Fetch',
+  'rateBudget.exchange': 'Exchange',
+  'rateBudget.notMeasured': 'jeszcze nie zmierzono',
+  'rateBudget.asOf': 'ostatni odczyt {time} temu',
+  'rateBudget.locked': 'blokada {time}',
+  'rateBudget.show': 'Szczegóły',
+  'rateBudget.hide': 'Zwiń',
+  'rateBudget.appCeiling': '(aplikacja staje na {ceiling})',
+  'rateBudget.estimateNote':
+    'Szacunek: ostatni odczyt z GGG plus zapytania wysłane od tego czasu przez aplikację. Przeglądarka na tym samym łączu pojawi się przy następnej odpowiedzi.',
+  'rateBudget.bySearch': 'Zapytania wg wyszukiwania',
+  'rateBudget.other': 'Inne (wyceny, odczyty ofert, obserwacja okazji…)',
+  'rateBudget.last5': '5 min: {search} search, {fetch} fetch',
+  'rateBudget.lastHour': '1 h: {search} search, {fetch} fetch',
+  'rateBudget.calm': 'Spokojne',
+  'rateBudget.calmFor': 'Przełącz {label} na spokojne',
+  'rateBudget.calmTip':
+    'Przełącza na spokojne: wyłącza auto-podróż i auto-zakup. Niedostępne w trybie okazji.',
+  'rateBudget.pause': 'Pauza',
+  'rateBudget.pauseFor': 'Wstrzymaj {label}',
 };
 
 // --- Pluralised phrases (Intl.PluralRules categories) ---
