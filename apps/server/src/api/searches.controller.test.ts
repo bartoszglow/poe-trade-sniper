@@ -17,6 +17,8 @@ function runtimeInfo(id: string): SearchRuntimeInfo {
     purchaseMode: null,
     filters: {},
     addedAt: '2026-07-05T00:00:00Z',
+    detectionMode: 'live',
+    calmIntervalMinutes: 5,
     roomId: null,
     archivedAt: null,
     dealWatch: null,

@@ -22,6 +22,8 @@ function makeRow(id: string): ManagedSearch {
     purchaseMode: null,
     filters: { type: 'Twister', filters: {} },
     addedAt: '2026-07-05T00:00:00Z',
+    detectionMode: 'live',
+    calmIntervalMinutes: 5,
     roomId: null,
     archivedAt: null,
     dealWatch: null,

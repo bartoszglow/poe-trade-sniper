@@ -50,6 +50,23 @@ describe('RateLimitGovernor', () => {
     expect(order[1]! - order[0]!).toBeGreaterThanOrEqual(600);
   });
 
+  it('is idle only with nobody queued and no spacing or hold running', async () => {
+    const governor = createGovernor();
+    expect(governor.isIdle('fetch', 600)).toBe(true);
+
+    await governor.acquire('fetch', 600);
+    expect(governor.isIdle('fetch', 600)).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(governor.isIdle('fetch', 600)).toBe(true);
+
+    await governor.acquire('fetch', 600);
+    const queued = governor.acquire('fetch', 600);
+    // Zero spacing asked, yet someone is already in line.
+    expect(governor.isIdle('fetch', 0)).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    await queued;
+  });
+
   it('does not couple unrelated policies', async () => {
     const governor = createGovernor();
     await governor.acquire('search', 1_000);

@@ -318,6 +318,38 @@ describe('TradeApiClient.priceSearch chunking (D-dw-15)', () => {
   });
 });
 
+describe('calm polling', () => {
+  it('sends the asked sort', async () => {
+    const fetchStub = vi.fn(() => Promise.resolve(jsonResponse({ result: [], total: 0 })));
+    const { client, database } = createClient(fetchStub);
+    try {
+      await client.executeSearch(SEARCH, { stats: [] }, 'cid', { price: 'asc' });
+      const [, init] = fetchStub.mock.calls[0] as unknown as [string, { body: string }];
+      expect(JSON.parse(init.body)).toEqual({ query: { stats: [] }, sort: { price: 'asc' } });
+    } finally {
+      database.$client.close();
+    }
+  });
+
+  it('gets no turn while live work holds the fetch budget', async () => {
+    const { client, database } = createClient(vi.fn(() => Promise.resolve(jsonResponse({}))));
+    const governor = (client as unknown as { governor: RateLimitGovernor }).governor;
+    try {
+      await governor.acquire('fetch', 100);
+      let turn = false;
+      const waiting = client.waitBehindLive('fetch').then(() => {
+        turn = true;
+      });
+      await Promise.resolve();
+      expect(turn).toBe(false);
+      await waiting;
+      expect(turn).toBe(true);
+    } finally {
+      database.$client.close();
+    }
+  });
+});
+
 describe('applyPurchaseMode', () => {
   it('overrides status for the verified instant mapping', () => {
     const application = applyPurchaseMode({ status: { option: 'any' }, q: 1 }, 'instant');

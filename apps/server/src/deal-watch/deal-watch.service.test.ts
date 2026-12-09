@@ -64,6 +64,8 @@ function makeRow(overrides: Partial<ManagedSearch> = {}): ManagedSearch {
       },
     },
     addedAt: new Date().toISOString(),
+    detectionMode: 'live',
+    calmIntervalMinutes: 5,
     roomId: null,
     archivedAt: null,
     dealWatch: null,

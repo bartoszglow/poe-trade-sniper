@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/api';
 import type { BuyControl } from '../../lib/resolve-buy-control';
 import type { UpdateSearchPayload } from '../../hooks/useSearches';
 import { Switch } from '../Switch';
+import { DetectionModeControl } from './DetectionModeControl';
 
 interface AutomationCardProps {
   search: SearchRuntimeInfo;
@@ -53,10 +54,12 @@ export function AutomationCard({
         }`}
         title={detectionPaused ? t('engineStatusDesc.paused') : undefined}
       >
+        <DetectionModeControl search={search} onChange={toggle} />
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="flex items-center gap-1.5 text-xs text-ink-muted">
             <Switch
               checked={search.autoTravel}
+              disabled={search.detectionMode === 'calm'}
               onChange={(checked) => void toggle({ autoTravel: checked })}
               label={t('searches.autoFor', { label: search.label })}
             />
@@ -68,7 +71,7 @@ export function AutomationCard({
           <span className="flex items-center gap-1.5 text-xs text-ink-muted">
             <Switch
               checked={buyControl.checked}
-              disabled={!buyControl.enabled}
+              disabled={!buyControl.enabled || search.detectionMode === 'calm'}
               onChange={(checked) => void toggle({ autoBuy: checked })}
               label={t('searches.buyFor', { label: search.label })}
               tone="gold"

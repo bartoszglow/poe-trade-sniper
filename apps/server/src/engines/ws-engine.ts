@@ -84,6 +84,8 @@ export class WsEngine implements DetectionEngine {
   private fetchInFlight = false;
   /** Failed tries per queued key; an entry exists only while a key is being retried. */
   private readonly fetchAttempts = new Map<string, number>();
+  /** What each queued key's frame announced; read by the fetch log line. */
+  private readonly announcedCounts = new Map<string, number>();
   /** Last listing-frame timestamp — for the reaction-time / burst-size debug log. */
   private lastListingFrameAtMs = 0;
 
@@ -110,6 +112,7 @@ export class WsEngine implements DetectionEngine {
     this.socket = null;
     this.pendingIds = [];
     this.fetchAttempts.clear();
+    this.announcedCounts.clear();
     this.callbacks?.onStatus('stopped', null);
   }
 
@@ -242,12 +245,15 @@ export class WsEngine implements DetectionEngine {
   private handleMessage(text: string): void {
     if (!this.context || !this.callbacks) return;
     // Record every raw frame for Network-view visibility: GGG sends an {"auth":true}
-    // ack on connect, then one {"result":"<jwt>"} per new listing (PoE1's {"new":[ids]}
+    // ack on connect, then {"count":<n>,"result":"<jwt>"} frames (PoE1's {"new":[ids]}
     // is the legacy fallback). Logging the raw payload makes "connected but silent"
-    // diagnosable (no auth = no feed).
-    this.recordWs('ws-frame', null, text.slice(0, 200));
-    const newIds = parseLiveMessage(text);
-    if (!newIds) return;
+    // diagnosable (no auth = no feed). The count leads, so the cut never loses it.
+    const message = parseLiveMessage(text);
+    const countNote = message && message.count !== null ? `count=${message.count} ` : '';
+    this.recordWs('ws-frame', null, `${countNote}${text.slice(0, 200)}`);
+    if (!message) return;
+    const { keys: newIds, count } = message;
+    if (count !== null && newIds.length === 1) this.announcedCounts.set(newIds[0]!, count);
 
     // Reaction-time instrumentation: the gap since the last listing frame + the queue
     // depth sizes real bursts (small gaps with a fetch in-flight = a burst being coalesced).
@@ -255,7 +261,7 @@ export class WsEngine implements DetectionEngine {
     const sinceLastMs = this.lastListingFrameAtMs > 0 ? nowMs - this.lastListingFrameAtMs : -1;
     this.lastListingFrameAtMs = nowMs;
     this.logger.debug(
-      `[${this.context.correlationId}] live listing: ${newIds.length} id(s) +${sinceLastMs}ms, ` +
+      `[${this.context.correlationId}] live listing: ${newIds.length} id(s), count ${count ?? '?'}, +${sinceLastMs}ms, ` +
         `${this.pendingIds.length} queued, fetch ${this.fetchInFlight ? 'in-flight' : 'idle'}`,
     );
 
@@ -267,7 +273,7 @@ export class WsEngine implements DetectionEngine {
     this.pendingIds.unshift(...newIds);
     const overflow = this.pendingIds.splice(this.config.LIVE_QUEUE_MAX);
     if (overflow.length > 0) {
-      for (const key of overflow) this.fetchAttempts.delete(key);
+      for (const key of overflow) this.forget(key);
       this.callbacks.onDropped(overflow.length);
     }
     void this.drainPendingFetches();
@@ -298,6 +304,7 @@ export class WsEngine implements DetectionEngine {
             context.correlationId,
           );
           if (this.stopped) return;
+          this.logFetchYield(batch, listings.length);
           if (listings.length > 0) callbacks.onListings(listings);
           const givenUp = rejected.length + this.requeue(batch, unfetched);
           if (givenUp > 0) callbacks.onDropped(givenUp);
@@ -309,6 +316,7 @@ export class WsEngine implements DetectionEngine {
             callbacks.onDropped(batch.length + this.pendingIds.length);
             this.pendingIds.length = 0;
             this.fetchAttempts.clear();
+            this.announcedCounts.clear();
           } else {
             const givenUp = this.requeue(batch, batch);
             if (givenUp > 0) callbacks.onDropped(givenUp);
@@ -318,6 +326,23 @@ export class WsEngine implements DetectionEngine {
     } finally {
       this.fetchInFlight = false;
     }
+  }
+
+  /** Answers "how many listings per live fetch" from app.log; never carries a key. */
+  private logFetchYield(batch: string[], received: number): void {
+    const counts = batch.map((key) => this.announcedCounts.get(key));
+    const announced = counts.every((count) => count !== undefined)
+      ? counts.reduce((total, count) => total + count, 0)
+      : '?';
+    this.logger.log(
+      `[${this.context?.correlationId}] live fetch: ${batch.length} key(s), ` +
+        `announced ${announced}, received ${received}`,
+    );
+  }
+
+  private forget(key: string): void {
+    this.fetchAttempts.delete(key);
+    this.announcedCounts.delete(key);
   }
 
   private hold(): Promise<void> {
@@ -334,9 +359,9 @@ export class WsEngine implements DetectionEngine {
     for (const key of batch) {
       const attempts = (this.fetchAttempts.get(key) ?? 0) + 1;
       if (!unanswered.has(key)) {
-        this.fetchAttempts.delete(key);
+        this.forget(key);
       } else if (attempts >= this.config.LIVE_FETCH_MAX_ATTEMPTS) {
-        this.fetchAttempts.delete(key);
+        this.forget(key);
         givenUp += 1;
       } else {
         this.fetchAttempts.set(key, attempts);

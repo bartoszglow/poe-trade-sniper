@@ -100,7 +100,7 @@ export function AppShell() {
         degraded += 1;
       if (search.status === 'stopped') continue;
       if (search.engine === 'ws') ws += 1;
-      else if (search.engine === 'poll') poll += 1;
+      else if (search.engine === 'poll' && search.detectionMode !== 'calm') poll += 1;
     }
     return { ws, poll, total, degraded };
   }, [searches]);

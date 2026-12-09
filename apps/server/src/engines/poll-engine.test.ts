@@ -1,3 +1,4 @@
+import { loadConfig } from '../config/env.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { Listing } from '@poe-sniper/shared';
 import type { EngineCallbacks, EngineContext } from './detection-engine.js';
@@ -7,6 +8,7 @@ import {
   reconnectDelayFromLadder,
 } from './live-message.js';
 import { PollEngine, type PollTradeApi } from './poll-engine.js';
+import { calmProfile } from './poll-profile.js';
 
 const CONTEXT: EngineContext = {
   search: { realm: 'poe2', league: 'Standard', searchId: 's1' },
@@ -182,13 +184,101 @@ describe('PollEngine', () => {
   });
 });
 
+describe('PollEngine with the calm profile', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => `id${index}`);
+
+  function calmSetup(seenIds: Set<string>, results: string[]) {
+    const waitBehindLive = vi.fn(() => Promise.resolve());
+    const executeSearch = vi.fn(() =>
+      Promise.resolve({ ids: results, total: results.length, rateLimited: false }),
+    );
+    const fetchListings = vi.fn((_search: unknown, wanted: string[]) =>
+      Promise.resolve({
+        listings: wanted.map((listingId) => ({
+          listingId,
+          listedAt: '2020-01-01T00:00:00Z',
+        })) as unknown as Listing[],
+        unfetched: [],
+        rejected: [],
+      }),
+    );
+    const config = loadConfig({});
+    const engine = new PollEngine(
+      config,
+      { executeSearch, fetchListings },
+      calmProfile(config, { waitBehindLive }),
+    );
+    const onListings = vi.fn();
+    const context = {
+      search: { realm: 'poe2', league: 'Standard', searchId: 's1' },
+      query: { stats: [] },
+      correlationId: 'cid',
+      seenIds,
+    };
+    engine.start(context, { onListings, onStatus: vi.fn(), onDropped: vi.fn() });
+    return { engine, executeSearch, fetchListings, onListings, waitBehindLive, context };
+  }
+
+  it('asks cheapest first and watches only the ten cheapest, from the first round on', async () => {
+    const { engine, executeSearch, fetchListings, onListings, waitBehindLive } = calmSetup(
+      new Set(['id0']),
+      ids(25),
+    );
+
+    await engine.tick();
+
+    expect(executeSearch).toHaveBeenCalledWith(expect.anything(), { stats: [] }, 'cid', {
+      price: 'asc',
+    });
+    expect(fetchListings.mock.calls.map((call) => call[1])).toEqual([ids(25).slice(1, 10)]);
+    expect(onListings.mock.calls[0]![0]).toHaveLength(9);
+    expect(waitBehindLive.mock.calls).toEqual([['search'], ['fetch']]);
+
+    // Nothing new among the cheapest: the dearer ones are never fetched.
+    await engine.tick();
+    expect(fetchListings).toHaveBeenCalledTimes(1);
+  });
+
+  it('never fetches a seen id again, also after a restart with the same set', async () => {
+    const seen = new Set<string>();
+    const { engine, fetchListings, context } = calmSetup(seen, ids(3));
+
+    await engine.tick();
+    await engine.tick();
+    engine.stop();
+    engine.start(context, { onListings: vi.fn(), onStatus: vi.fn(), onDropped: vi.fn() });
+    await engine.tick();
+
+    expect(fetchListings).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when stopped while waiting for its turn', async () => {
+    const { engine, executeSearch, waitBehindLive } = calmSetup(new Set(), ids(3));
+    waitBehindLive.mockImplementationOnce(() => {
+      engine.stop();
+      return Promise.resolve();
+    });
+
+    await engine.tick();
+
+    expect(executeSearch).not.toHaveBeenCalled();
+  });
+});
+
 describe('parseLiveMessage', () => {
   it('extracts ids from the {new: [...]} frame', () => {
-    expect(parseLiveMessage('{"new":["a","b"]}')).toEqual(['a', 'b']);
+    expect(parseLiveMessage('{"new":["a","b"]}')).toEqual({ keys: ['a', 'b'], count: 2 });
   });
 
   it('returns the PoE2 {result: "<token>"} fetch token verbatim', () => {
-    expect(parseLiveMessage('{"result":"eyJ0eXA.eyJpc3M.sig"}')).toEqual(['eyJ0eXA.eyJpc3M.sig']);
+    expect(parseLiveMessage('{"result":"eyJ0eXA.eyJpc3M.sig"}')).toEqual({
+      keys: ['eyJ0eXA.eyJpc3M.sig'],
+      count: null,
+    });
+    expect(parseLiveMessage('{"count":3,"result":"eyJ0eXA.eyJpc3M.sig"}')).toEqual({
+      keys: ['eyJ0eXA.eyJpc3M.sig'],
+      count: 3,
+    });
   });
 
   it('ignores keepalives, junk, the auth ack and empty frames', () => {

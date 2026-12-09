@@ -2,7 +2,7 @@ import type { DealWatchConfig } from './deal-watch.js';
 import type { ManagedSearch } from './search.js';
 
 /** Bump when the search-export envelope shape changes incompatibly. */
-export const SEARCH_EXPORT_VERSION = 4; // v4: searches carry deal-watch CONFIG (plan 41, D-dw-10)
+export const SEARCH_EXPORT_VERSION = 5; // v4: deal-watch CONFIG (D-dw-10); v5: detection mode
 
 /**
  * The deal-watch subset that travels in an export (D-dw-10): config only —

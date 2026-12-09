@@ -16,6 +16,8 @@ const fixtureSearch: ManagedSearch = {
   purchaseMode: null,
   filters: { query: { status: { option: 'securable' } } },
   addedAt: '2026-06-25T00:00:00.000Z',
+  detectionMode: 'live',
+  calmIntervalMinutes: 5,
   roomId: 'room-1',
   archivedAt: null,
   dealWatch: null,
@@ -38,7 +40,7 @@ describe('ExportService', () => {
     try {
       const envelope = service.exportSearchesEnvelope();
       expect(envelope.kind).toBe('poe-sniper-searches');
-      expect(envelope.version).toBe(4);
+      expect(envelope.version).toBe(5);
       expect(typeof envelope.exportedAt).toBe('string');
       expect(envelope.searches).toEqual([fixtureSearch]);
       expect(envelope.rooms).toEqual([fixtureRoom]);

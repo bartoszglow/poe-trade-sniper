@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   DealWatchMode,
   DealWatchUnit,
+  DetectionMode,
   PurchaseMode,
   RoomDeleteMode,
   RoomInfo,
@@ -37,6 +38,7 @@ export interface AddSearchPayload {
   autoTravel?: boolean;
   autoBuy?: boolean;
   purchaseMode?: PurchaseMode | null;
+  detectionMode?: DetectionMode;
   /** D-dw-16: arm deal mode in the same request the search is created. */
   dealWatch?: DealWatchConfigPayload;
 }
@@ -49,6 +51,8 @@ export interface UpdateSearchPayload {
   autoBuy?: boolean;
   purchaseMode?: PurchaseMode | null;
   enabled?: boolean;
+  detectionMode?: DetectionMode;
+  calmIntervalMinutes?: number;
   /** Archive / restore (#35) — archived searches keep everything for a restore. */
   archived?: boolean;
   /**

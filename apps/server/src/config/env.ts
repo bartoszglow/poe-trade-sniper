@@ -160,6 +160,8 @@ export const envSchema = z.object({
   FETCH_SPACING_MS: z.coerce.number().int().min(100).default(750),
   /** How long every policy steps back after any one of them gets a 429. */
   RATE_LIMIT_COOLDOWN_MS: z.coerce.number().int().min(0).default(10_000),
+  /** Least gap between two calm polls, all calm searches together. */
+  CALM_POLL_MIN_SPACING_MS: z.coerce.number().int().min(60_000).default(60_000),
   /** Queued live listings per search; the oldest beyond this are reported missed. */
   LIVE_QUEUE_MAX: z.coerce.number().int().min(1).default(60),
   /** /api/trade2/fetch accepts at most 10 ids per call. */

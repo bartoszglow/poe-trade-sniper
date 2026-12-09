@@ -241,6 +241,9 @@ export class DealWatchService
   ): Promise<SearchRuntimeInfo> {
     const row = this.requireRow(searchId);
     if (configInput === null) return this.disable(row);
+    if (row.detectionMode === 'calm') {
+      throw new ConflictException(`search ${searchId} is calm — deal mode needs a live search`);
+    }
     return row.dealWatch === null
       ? this.enable(row, configInput)
       : this.editConfig(row, configInput);

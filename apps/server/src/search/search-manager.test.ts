@@ -15,11 +15,12 @@ import type {
   EngineContext,
 } from '../engines/detection-engine.js';
 import { PollEngine } from '../engines/poll-engine.js';
+import { calmProfile } from '../engines/poll-profile.js';
 import { RealtimeBus } from '../events/realtime-bus.js';
 import type { OutboundGuard } from '../guard/outbound-guard.js';
 import { PermissionDeniedError } from '../permissions/permission-denied.error.js';
 import type { PermissionGateService } from '../permissions/permission-gate.service.js';
-import type { TradeApiClient } from '../trade-api/trade-api.client.js';
+import { BusyError, type TradeApiClient } from '../trade-api/trade-api.client.js';
 import type { EngineFactory } from './engine-registry.js';
 import { HitDecoratorRegistry } from './hit-decorator.js';
 import { LiveOfferRegistry } from './live-offer-registry.js';
@@ -68,6 +69,7 @@ function createManager(
     resolveQuery: vi.fn(() => Promise.resolve(resolvedQuery)),
     executeSearch,
     fetchListings: vi.fn(() => Promise.resolve(fetched([]))),
+    waitBehindLive: vi.fn(() => Promise.resolve()),
   } as unknown as TradeApiClient;
 
   // Observable persistent ws engines (one per search); poll covers the gaps.
@@ -84,6 +86,10 @@ function createManager(
     {
       kind: 'poll',
       create: () => new PollEngine(config, tradeApi),
+    },
+    {
+      kind: 'calm',
+      create: () => new PollEngine(config, tradeApi, calmProfile(config, tradeApi)),
     },
   ];
 
@@ -1505,6 +1511,8 @@ describe('SearchManager', () => {
           purchaseMode: null,
           filters: SECURABLE_QUERY,
           addedAt: '2026-07-10T00:00:00.000Z',
+          detectionMode: 'live',
+          calmIntervalMinutes: 5,
           roomId: 'file-room-1',
           archivedAt: null,
           dealWatch: null,
@@ -1977,6 +1985,197 @@ describe('SearchManager', () => {
     } finally {
       database.$client.close();
     }
+  });
+});
+
+describe('calm searches', () => {
+  type Harness = ReturnType<typeof createManager>;
+
+  async function withManager(
+    run: (harness: Harness) => Promise<void> | void,
+    options: Parameters<typeof createManager>[0] = {},
+  ) {
+    const harness = createManager(options);
+    try {
+      await run(harness);
+    } finally {
+      harness.manager.onApplicationShutdown();
+      harness.database.$client.close();
+    }
+  }
+
+  const calm = { detectionMode: 'calm' } as const;
+
+  it('opens no socket and stays out of the live scheduler tick', async () => {
+    await withManager(async ({ manager, wsEngines, executeSearch }) => {
+      const info = await manager.add('AbCdEf123', calm);
+
+      expect(info).toMatchObject({ ...calm, calmIntervalMinutes: 5, status: 'active' });
+      expect(wsEngines).toHaveLength(0);
+      await manager.runSchedulerTick();
+      expect(executeSearch).not.toHaveBeenCalled();
+      await manager.runCalmTick();
+      expect(executeSearch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('spaces polls 60 s apart across all calm searches', async () => {
+    vi.useFakeTimers();
+    await withManager(async ({ manager, executeSearch }) => {
+      await manager.add('AbCdEf123', calm);
+      await manager.add('GhIjKl456', calm);
+
+      await manager.runCalmTick();
+      await manager.runCalmTick();
+      expect(executeSearch).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await manager.runCalmTick();
+      expect(executeSearch).toHaveBeenCalledTimes(2);
+    });
+    vi.useRealTimers();
+  });
+
+  it('turns an unseen id into a hit, and a reload does not fetch it again', async () => {
+    await withManager(async ({ manager, database, executeSearch, tradeApi }) => {
+      executeSearch.mockResolvedValue({ ids: ['one'], total: 1, rateLimited: false });
+      vi.mocked(tradeApi.fetchListings).mockResolvedValue(
+        fetched([
+          {
+            listingId: 'one',
+            searchId: 'AbCdEf123',
+            itemName: 'Boots',
+            price: null,
+            seller: 'seller',
+            hideoutToken: null,
+            item: null,
+            listedAt: '2020-01-01T00:00:00Z',
+            detectedAt: new Date().toISOString(),
+          },
+        ]),
+      );
+      await manager.add('AbCdEf123', { ...calm, calmIntervalMinutes: 7 });
+      await manager.runCalmTick();
+      expect(manager.list()[0]!.hitCount).toBe(1);
+
+      manager.onApplicationShutdown();
+      const config = loadConfig({});
+      const reloaded = new SearchManager(
+        config,
+        database,
+        [
+          {
+            kind: 'calm',
+            create: () => new PollEngine(config, tradeApi, calmProfile(config, tradeApi)),
+          },
+        ],
+        tradeApi,
+        new RealtimeBus(),
+        ARMED_GUARD,
+        ALLOW_GATE,
+        new LiveOfferRegistry(config),
+        new HitDecoratorRegistry(),
+      );
+      reloaded.onApplicationBootstrap();
+      expect(reloaded.list()[0]).toMatchObject({ ...calm, calmIntervalMinutes: 7 });
+      await reloaded.runCalmTick();
+      reloaded.onApplicationShutdown();
+
+      expect(executeSearch).toHaveBeenCalledTimes(2);
+      expect(tradeApi.fetchListings).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('refuses auto-travel and auto-buy, and disarms them on a switch to calm', async () => {
+    await withManager(async ({ manager }) => {
+      await expect(manager.add('AbCdEf123', { ...calm, autoTravel: true })).rejects.toThrow(/calm/);
+      await expect(manager.add('AbCdEf123', { ...calm, autoBuy: true })).rejects.toThrow(/calm/);
+
+      await manager.add('AbCdEf123', { autoTravel: true, autoBuy: true });
+      const switched = manager.update('AbCdEf123', calm);
+
+      expect(switched).toMatchObject({ autoTravel: false, autoBuy: false, engine: 'poll' });
+      expect(manager.isAutoTravelEnabled('AbCdEf123')).toBe(false);
+      expect(manager.isAutoBuyEnabled('AbCdEf123')).toBe(false);
+      expect(() => manager.update('AbCdEf123', { autoTravel: true })).toThrow(/calm/);
+      expect(() => manager.update('AbCdEf123', { autoBuy: true })).toThrow(/calm/);
+
+      const live = manager.update('AbCdEf123', { detectionMode: 'live' });
+      expect(live).toMatchObject({ autoTravel: false, autoBuy: false });
+    });
+  });
+
+  it('swaps engines with the mode', async () => {
+    await withManager(async ({ manager, wsEngines, executeSearch }) => {
+      await manager.add('AbCdEf123', {});
+      expect(wsEngines).toHaveLength(1);
+
+      manager.update('AbCdEf123', calm);
+      await manager.runCalmTick();
+      expect(executeSearch).toHaveBeenCalledTimes(1);
+      expect(wsEngines).toHaveLength(1);
+
+      manager.update('AbCdEf123', { detectionMode: 'live' });
+      expect(wsEngines).toHaveLength(2);
+    });
+  });
+
+  it('does not poll while paused or disabled', async () => {
+    await withManager(async ({ manager, executeSearch }) => {
+      await manager.add('AbCdEf123', calm);
+
+      manager.setDetectionPaused(true);
+      await manager.runCalmTick();
+      manager.setDetectionPaused(false);
+      manager.update('AbCdEf123', { enabled: false });
+      await manager.runCalmTick();
+
+      expect(executeSearch).not.toHaveBeenCalled();
+    });
+  });
+
+  it('stays healthy when there is no room for it', async () => {
+    await withManager(async ({ manager, tradeApi, executeSearch }) => {
+      vi.mocked(tradeApi.waitBehindLive).mockRejectedValueOnce(new BusyError());
+      await manager.add('AbCdEf123', calm);
+
+      await manager.runCalmTick();
+
+      expect(executeSearch).not.toHaveBeenCalled();
+      expect(manager.list()[0]!.status).toBe('active');
+    });
+  });
+
+  it('comes back from a guard trip without a sticky degrade', async () => {
+    const guard = { tripped: false };
+    await withManager(
+      async ({ manager }) => {
+        await manager.add('AbCdEf123', calm);
+        guard.tripped = true;
+        await manager.runSchedulerTick();
+        expect(manager.list()[0]).toMatchObject({
+          status: 'degraded',
+          statusDetail: 'guard-halted',
+        });
+
+        guard.tripped = false;
+        await manager.runSchedulerTick();
+        expect(manager.list()[0]).toMatchObject({ status: 'active', degradedSince: null });
+      },
+      { guard: guard as unknown as OutboundGuard },
+    );
+  });
+
+  it('imports a calm entry with auto actions off', async () => {
+    await withManager(async ({ manager }) => {
+      await manager.add('AbCdEf123', calm);
+      const [entry] = asImportEntries(manager.exportSearches());
+      manager.remove('AbCdEf123');
+
+      manager.importSearches([{ ...entry!, autoTravel: true, autoBuy: true }], [], 'skip');
+
+      expect(manager.list()[0]).toMatchObject({ ...calm, autoTravel: false, autoBuy: false });
+    });
   });
 });
 

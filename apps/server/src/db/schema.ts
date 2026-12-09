@@ -17,6 +17,9 @@ export const searches = sqliteTable('searches', {
   /** Raw trade query JSON — opaque payload owned by the trade-api adapter. */
   filters: text('filters', { mode: 'json' }).notNull(),
   addedAt: text('added_at').notNull(),
+  /** DetectionMode in packages/shared. */
+  detectionMode: text('detection_mode').notNull().default('live'),
+  calmIntervalMinutes: integer('calm_interval_minutes').notNull().default(5),
   /** User-defined display + poll-rotation order (drag-and-drop). Null = unordered;
    *  sorted last by addedAt. Two scopes (#33): top-level index when room_id is null,
    *  within-room index otherwise. Drives both the list order and the poll rotation. */
