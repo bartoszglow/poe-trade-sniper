@@ -102,7 +102,8 @@ export class PollEngine implements DetectionEngine {
       this.callbacks.onStatus('active', 'polling (recovered)');
     }
 
-    const freshIds = execution.ids.filter((listingId) => !this.seenListingIds.has(listingId));
+    const watched = execution.ids.slice(0, this.profile.topResults);
+    const freshIds = watched.filter((listingId) => !this.seenListingIds.has(listingId));
 
     if (this.baseline) {
       this.markSeen(freshIds);

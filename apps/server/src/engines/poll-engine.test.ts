@@ -219,7 +219,7 @@ describe('PollEngine with the calm profile', () => {
     return { engine, executeSearch, fetchListings, onListings, waitForCalmTurn, context };
   }
 
-  it('asks cheapest first and reports at most ten unseen ids from the first round on', async () => {
+  it('asks cheapest first and watches only the ten cheapest, from the first round on', async () => {
     const { engine, executeSearch, fetchListings, onListings, waitForCalmTurn } = calmSetup(
       new Set(['id0']),
       ids(25),
@@ -230,12 +230,13 @@ describe('PollEngine with the calm profile', () => {
     expect(executeSearch).toHaveBeenCalledWith(expect.anything(), { stats: [] }, 'cid', {
       price: 'asc',
     });
-    expect(fetchListings.mock.calls.map((call) => call[1])).toEqual([ids(25).slice(1, 11)]);
-    expect(onListings.mock.calls[0]![0]).toHaveLength(10);
+    expect(fetchListings.mock.calls.map((call) => call[1])).toEqual([ids(25).slice(1, 10)]);
+    expect(onListings.mock.calls[0]![0]).toHaveLength(9);
     expect(waitForCalmTurn.mock.calls).toEqual([['search'], ['fetch']]);
 
+    // Nothing new among the cheapest: the dearer ones are never fetched.
     await engine.tick();
-    expect(fetchListings.mock.calls[1]![1]).toEqual(ids(25).slice(11, 21));
+    expect(fetchListings).toHaveBeenCalledTimes(1);
   });
 
   it('never fetches a seen id again, also after a restart with the same set', async () => {
