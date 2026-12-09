@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A request-budget meter on the Searches page.** It shows how much of GGG's search and fetch
+  limits is used per time window, counts down a lockout, and, expanded, lists which searches
+  spend the budget, each with a switch to calm and a pause. Figures between GGG's responses are
+  estimates.
 - **Read a search once.** `POST /api/listings/read` returns what a query lists — name, stack
   size, tab and price — without watching or saving anything. It waits for room under the safety
   guard instead of tripping it.

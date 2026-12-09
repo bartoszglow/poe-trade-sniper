@@ -9,6 +9,7 @@ import { HealthController } from './health.controller.js';
 import { LeaguesController } from './leagues.controller.js';
 import { ListingsController } from './listings.controller.js';
 import { QuerySearchController } from './query-search.controller.js';
+import { RateBudgetController } from './rate-budget.controller.js';
 import { RoomsController } from './rooms.controller.js';
 import { SearchesController } from './searches.controller.js';
 import { StatsController } from './stats.controller.js';
@@ -21,6 +22,7 @@ import { StatusController } from './status.controller.js';
     LeaguesController,
     ListingsController,
     QuerySearchController,
+    RateBudgetController,
     RoomsController,
     SearchesController,
     StatsController,
