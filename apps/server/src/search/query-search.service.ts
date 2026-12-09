@@ -7,7 +7,7 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
-import type { SearchRuntimeInfo } from '@poe-sniper/shared';
+import type { DetectionMode, SearchRuntimeInfo } from '@poe-sniper/shared';
 import { NoSessionError, TradeApiClient } from '../trade-api/trade-api.client.js';
 import { SearchManager } from './search-manager.js';
 
@@ -16,6 +16,8 @@ export interface QuerySearchRequest {
   query: Record<string, unknown>;
   league: string;
   label: string;
+  detectionMode?: DetectionMode;
+  calmIntervalMinutes?: number;
 }
 
 /**
@@ -38,6 +40,8 @@ export class QuerySearchService {
       autoTravel: false,
       autoBuy: false,
       purchaseMode: null,
+      detectionMode: request.detectionMode,
+      calmIntervalMinutes: request.calmIntervalMinutes,
     });
   }
 

@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guard instead of tripping it.
 - **The logs say how many listings a live signal stood for**, next to how many the fetch
   returned.
+- **Calm searches, for upgrade shopping.** Set `detectionMode: "calm"` and the search opens no
+  live connection: every few minutes (5 by default, at least 2) it asks for the cheapest listings
+  and alerts on up to ten it has not shown yet. All calm searches together send at most one
+  search a minute and wait behind live traffic. They never auto-travel or auto-buy.
 
 ### Fixed
 

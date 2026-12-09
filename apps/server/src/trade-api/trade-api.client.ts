@@ -26,6 +26,8 @@ export interface TradeSearchRef {
   searchId: string;
 }
 
+export type SearchSort = Record<string, 'asc' | 'desc'>;
+
 export interface SearchExecution {
   ids: string[];
   total: number;
@@ -175,11 +177,12 @@ export class TradeApiClient {
     return payload.query;
   }
 
-  /** POST the query, newest-first — id diffing is then trivial. */
+  /** POST the query, newest-first unless told otherwise — id diffing is then trivial. */
   async executeSearch(
     search: TradeSearchRef,
     query: unknown,
     correlationId: string,
+    sort: SearchSort = { indexed: 'desc' },
   ): Promise<SearchExecution> {
     const url = `${this.config.POE_BASE_URL}/api/trade2/search/${search.realm}/${encodeURIComponent(search.league)}`;
     const response = await this.request(
@@ -189,7 +192,7 @@ export class TradeApiClient {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, sort: { indexed: 'desc' } }),
+        body: JSON.stringify({ query, sort }),
       },
       correlationId,
     );
@@ -517,16 +520,35 @@ export class TradeApiClient {
   }
 
   /**
+   * A calm poll's turn before one search or fetch: the listing read's wait, and
+   * additionally nobody queued or held on that budget. Send right after it resolves.
+   */
+  waitForCalmTurn(policy: 'search' | 'fetch'): Promise<void> {
+    return policy === 'search'
+      ? this.waitForBackgroundTurn(0, { policy: POLICY_SEARCH, spacingMs: 0 })
+      : this.waitForBackgroundTurn(DEFERRABLE_FETCH_SPACING_MS, {
+          policy: POLICY_FETCH,
+          spacingMs: this.config.FETCH_SPACING_MS,
+        });
+  }
+
+  /**
    * Holds background work OUTSIDE the governor's queue, so that a live fetch never
    * waits behind it: first its own gap, then room under the guard. Throws when the
    * guard is tripped, or when no room appears within a guard window.
    */
-  private async waitForBackgroundTurn(gapMs: number): Promise<void> {
+  private async waitForBackgroundTurn(
+    gapMs: number,
+    idle?: { policy: string; spacingMs: number },
+  ): Promise<void> {
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const gapLeft = this.lastDeferrableFetchMs + gapMs - Date.now();
     if (gapLeft > 0) await pause(gapLeft);
     const deadline = Date.now() + GUARD_WINDOW_MS;
-    while (!this.guard.hasBackgroundRoom()) {
+    while (
+      !this.guard.hasBackgroundRoom() ||
+      (idle !== undefined && !this.governor.isIdle(idle.policy, idle.spacingMs))
+    ) {
       if (this.guard.tripped) throw new GuardTrippedError();
       if (Date.now() >= deadline) throw new BusyError();
       await pause(this.config.LIVE_FETCH_HOLD_MS);

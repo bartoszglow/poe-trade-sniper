@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -26,6 +27,7 @@ import {
 } from '@poe-sniper/shared';
 import { DealWatchService } from '../deal-watch/deal-watch.service.js';
 import { SearchManager } from '../search/search-manager.js';
+import { detectionModeFields } from './detection-mode.schema.js';
 import { parseOrBadRequest } from './request-validation.js';
 
 const purchaseModeSchema = z.enum(PURCHASE_MODES as [string, ...string[]]);
@@ -62,6 +64,7 @@ const addSearchSchema = z.object({
   purchaseMode: purchaseModeSchema.nullable().optional(),
   /** D-dw-16: enable deal mode in the same request the search is created. */
   dealWatch: dealWatchConfigSchema.optional(),
+  ...detectionModeFields,
 });
 
 const updateSearchSchema = z
@@ -77,6 +80,7 @@ const updateSearchSchema = z
     /** Archive / restore (#35). */
     archived: z.boolean().optional(),
     dealWatch: z.union([dealWatchConfigSchema, z.null()]).optional(),
+    ...detectionModeFields,
   })
   .refine(
     (body) =>
@@ -87,7 +91,9 @@ const updateSearchSchema = z
       body.purchaseMode !== undefined ||
       body.enabled !== undefined ||
       body.archived !== undefined ||
-      body.dealWatch !== undefined,
+      body.dealWatch !== undefined ||
+      body.detectionMode !== undefined ||
+      body.calmIntervalMinutes !== undefined,
     { message: 'nothing to update' },
   );
 
@@ -150,12 +156,18 @@ export class SearchesController {
   @Post('searches')
   async add(@Body() body: unknown): Promise<SearchRuntimeInfo> {
     const payload = parseOrBadRequest(addSearchSchema, body);
+    // Refused up front: deal mode arms after the row exists.
+    if (payload.detectionMode === 'calm' && payload.dealWatch !== undefined) {
+      throw new BadRequestException('a calm search cannot use deal mode');
+    }
     const created = await this.searchManager.add(payload.input, {
       label: payload.label,
       league: payload.league,
       autoTravel: payload.autoTravel,
       autoBuy: payload.autoBuy,
       purchaseMode: (payload.purchaseMode ?? null) as SearchRuntimeInfo['purchaseMode'],
+      detectionMode: payload.detectionMode,
+      calmIntervalMinutes: payload.calmIntervalMinutes,
     });
     if (payload.dealWatch === undefined) return created;
     // D-dw-16: deal mode arms in the same request. A refused enable (stackable
@@ -185,9 +197,15 @@ export class SearchesController {
     // A combined {input, dealWatch} patch applies BOTH: the re-point first, then
     // the deal config against the NEW id (review F28).
     if (payload.input !== undefined) {
-      const edited = await this.searchManager.editSearch(searchId, payload.input, {
+      let edited = await this.searchManager.editSearch(searchId, payload.input, {
         label: payload.label,
       });
+      if (payload.detectionMode !== undefined || payload.calmIntervalMinutes !== undefined) {
+        edited = this.searchManager.update(edited.id, {
+          detectionMode: payload.detectionMode,
+          calmIntervalMinutes: payload.calmIntervalMinutes,
+        });
+      }
       if (payload.dealWatch === undefined) return edited;
       return this.dealWatch.applyConfig(edited.id, payload.dealWatch);
     }
@@ -197,7 +215,9 @@ export class SearchesController {
       payload.autoBuy !== undefined ||
       payload.purchaseMode !== undefined ||
       payload.enabled !== undefined ||
-      payload.archived !== undefined;
+      payload.archived !== undefined ||
+      payload.detectionMode !== undefined ||
+      payload.calmIntervalMinutes !== undefined;
     let info: SearchRuntimeInfo | null = null;
     if (hasPlainUpdate) {
       info = this.searchManager.update(searchId, {
@@ -207,6 +227,8 @@ export class SearchesController {
         purchaseMode: payload.purchaseMode as SearchRuntimeInfo['purchaseMode'],
         enabled: payload.enabled,
         archived: payload.archived,
+        detectionMode: payload.detectionMode,
+        calmIntervalMinutes: payload.calmIntervalMinutes,
       });
     }
     // Deal-mode changes go through the deal-watch orchestrator (plan 41): it

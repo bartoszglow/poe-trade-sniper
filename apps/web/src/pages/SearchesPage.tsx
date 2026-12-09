@@ -604,7 +604,14 @@ function SearchRow({
                 {t(STATUS_LABEL_KEYS[search.status])}
               </Badge>
             </Tooltip>
-            {search.engine && (
+            {search.detectionMode === 'calm' && (
+              <Tooltip content={t('searches.calmTip')}>
+                <Badge tone="info">
+                  {t('searches.calmBadge', { minutes: search.calmIntervalMinutes })}
+                </Badge>
+              </Tooltip>
+            )}
+            {search.engine && search.detectionMode !== 'calm' && (
               <Tooltip
                 content={t(search.engine === 'ws' ? 'detection.wsTitle' : 'detection.pollTitle')}
               >

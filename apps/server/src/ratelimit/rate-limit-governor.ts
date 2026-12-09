@@ -26,6 +26,8 @@ interface PolicyBudget {
   paceMs: number;
   /** End of a 429 lockout. */
   lockedUntilMs: number;
+  /** Callers queued or waiting for their turn. */
+  waiting: number;
 }
 
 /**
@@ -93,6 +95,7 @@ export class RateLimitGovernor {
         notBeforeMs: 0,
         paceMs: 0,
         lockedUntilMs: 0,
+        waiting: 0,
       };
       this.budgets.set(policyKey, budget);
     }
@@ -106,9 +109,31 @@ export class RateLimitGovernor {
    */
   acquire(policyKey: string, minSpacingMs: number): Promise<void> {
     const budget = this.budget(policyKey);
-    const turn = budget.queue.then(() => this.waitForTurn(policyKey, budget, minSpacingMs));
+    budget.waiting += 1;
+    const turn = budget.queue
+      .then(() => this.waitForTurn(policyKey, budget, minSpacingMs))
+      .finally(() => {
+        budget.waiting -= 1;
+      });
     budget.queue = turn;
     return turn;
+  }
+
+  /**
+   * True when a request would go out at once: nobody queued, no hold or pace
+   * running. Work that must never stand ahead of live traffic asks this first.
+   */
+  isIdle(policyKey: string, minSpacingMs: number): boolean {
+    const budget = this.budget(policyKey);
+    return budget.waiting === 0 && this.readyAt(budget, minSpacingMs) <= Date.now();
+  }
+
+  private readyAt(budget: PolicyBudget, minSpacingMs: number): number {
+    return Math.max(
+      this.globalPauseUntilMs,
+      budget.notBeforeMs,
+      budget.lastSentMs + Math.max(minSpacingMs, budget.paceMs),
+    );
   }
 
   private async waitForTurn(
@@ -119,11 +144,7 @@ export class RateLimitGovernor {
     let logged = false;
     for (;;) {
       const now = Date.now();
-      const readyAt = Math.max(
-        this.globalPauseUntilMs,
-        budget.notBeforeMs,
-        budget.lastSentMs + Math.max(minSpacingMs, budget.paceMs),
-      );
+      const readyAt = this.readyAt(budget, minSpacingMs);
       if (readyAt <= now) {
         budget.lastSentMs = now;
         return;

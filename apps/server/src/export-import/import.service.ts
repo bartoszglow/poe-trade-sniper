@@ -4,6 +4,9 @@ import { z } from 'zod';
 import {
   BASELINE_SAMPLE_SIZE_MAX,
   BASELINE_SAMPLE_SIZE_MIN,
+  CALM_INTERVAL_MAX_MINUTES,
+  CALM_INTERVAL_MIN_MINUTES,
+  DETECTION_MODES,
   DEFAULT_BASELINE_SAMPLE_SIZE,
   PURCHASE_MODES,
   SEARCH_EXPORT_VERSION,
@@ -71,6 +74,14 @@ const searchEntrySchema = z
     purchaseMode: z.enum(PURCHASE_MODES as [string, ...string[]]).nullable(),
     filters: z.record(z.string(), z.unknown()),
     addedAt: z.string().min(1),
+    /** Detection mode (v5); absent in older exports = live. */
+    detectionMode: z.enum(DETECTION_MODES).optional(),
+    calmIntervalMinutes: z
+      .number()
+      .int()
+      .min(CALM_INTERVAL_MIN_MINUTES)
+      .max(CALM_INTERVAL_MAX_MINUTES)
+      .optional(),
     /** Membership within the file's rooms (v2); absent in v1 exports. */
     roomId: z.string().min(1).nullable().optional(),
     /** Archive time (v3, #35); absent in older exports. */

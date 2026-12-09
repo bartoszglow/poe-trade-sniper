@@ -10,6 +10,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { and, asc, desc, eq, gte, like, lte, or, sql } from 'drizzle-orm';
+import { CALM_INTERVAL_DEFAULT_MINUTES, offerKey, type DetectionMode } from '@poe-sniper/shared';
 import type {
   DealWatchState,
   MarketPriceSnapshot,
@@ -44,11 +45,12 @@ import { WS_RATE_LIMITED_DETAIL } from '../engines/ws-engine.js';
 import { RealtimeBus } from '../events/realtime-bus.js';
 import { applyPurchaseMode } from '../trade-api/purchase-mode.js';
 import {
+  BusyError,
   NoSessionError,
   TradeApiClient,
   type TradeSearchRef,
 } from '../trade-api/trade-api.client.js';
-import { offerKey } from '@poe-sniper/shared';
+import { CalmPollSchedule, type CalmPollResult } from './calm-poll-schedule.js';
 import { parseDealWatchState } from './deal-watch-state.schema.js';
 import { parseMarketPriceSnapshot } from './market-price-snapshot.schema.js';
 import { ENGINE_REGISTRY, type EngineFactory } from './engine-registry.js';
@@ -63,9 +65,13 @@ export interface AddSearchOptions {
   autoTravel?: boolean;
   autoBuy?: boolean;
   purchaseMode?: PurchaseMode | null;
+  detectionMode?: DetectionMode;
+  calmIntervalMinutes?: number;
 }
 
 export interface UpdateSearchOptions {
+  detectionMode?: DetectionMode;
+  calmIntervalMinutes?: number;
   label?: string;
   autoTravel?: boolean;
   autoBuy?: boolean;
@@ -97,6 +103,17 @@ const PRUNE_EVERY_HITS = 100;
 /** Stagger-drip pacing vs the guard budget: 1.2 → drip uses ~5/6 of the
  *  ws-connect ceiling, leaving the rest for organic reconnect churn. */
 const GUARD_STAGGER_HEADROOM_FACTOR = 1.2;
+
+const isCalm = (watcher: Watcher): boolean => watcher.row.detectionMode === 'calm';
+
+/** Calm listings are minutes old: nothing may move the character on them. */
+function assertCalmAllows(autoTravel: boolean | undefined, autoBuy: boolean | undefined): void {
+  if (autoTravel === true || autoBuy === true) {
+    throw new BadRequestException('a calm search cannot auto-travel or auto-buy');
+  }
+}
+
+const MS_PER_MINUTE = 60_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -210,6 +227,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
   private schedulerTimer: NodeJS.Timeout | null = null;
   private roundRobinIndex = 0;
   private tickInFlight = false;
+  private readonly calmSchedule: CalmPollSchedule<Watcher>;
   /** True while a staggered start-drip is in flight — keeps overlapping ticks/resumes from double-starting. */
   private startingWatchers = false;
   private hitsSincePrune = 0;
@@ -232,7 +250,9 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     @Inject(PermissionGateService) private readonly gate: PermissionGateService,
     @Inject(LiveOfferRegistry) private readonly offerRegistry: LiveOfferRegistry,
     @Inject(HitDecoratorRegistry) private readonly hitDecorators: HitDecoratorRegistry,
-  ) {}
+  ) {
+    this.calmSchedule = new CalmPollSchedule(config.CALM_POLL_MIN_SPACING_MS);
+  }
 
   onApplicationBootstrap(): void {
     // Rehydrate rooms first (memberships are validated against them), then the
@@ -289,6 +309,10 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       this.runSchedulerTick().catch((error: unknown) => {
         this.logger.error(`scheduler tick failed: ${errorMessage(error)}`);
       });
+      // Not part of the tick: a calm poll waits for room, live coverage must not.
+      this.runCalmTick().catch((error: unknown) => {
+        this.logger.error(`calm tick failed: ${errorMessage(error)}`);
+      });
     }, this.config.POLL_INTERVAL_MS);
     this.logger.log(
       `watching ${this.watchers.size} search(es); scheduler tick ${this.config.POLL_INTERVAL_MS}ms`,
@@ -327,6 +351,9 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       throw new ConflictException(`search ${ref.searchId} is already watched`);
     }
 
+    const detectionMode = options.detectionMode ?? 'live';
+    if (detectionMode === 'calm') assertCalmAllows(options.autoTravel, options.autoBuy);
+
     const correlationId = randomUUID();
     let resolvedQuery: unknown;
     try {
@@ -354,6 +381,8 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       purchaseMode,
       filters: resolvedQuery,
       addedAt: new Date().toISOString(),
+      detectionMode,
+      calmIntervalMinutes: options.calmIntervalMinutes ?? CALM_INTERVAL_DEFAULT_MINUTES,
       roomId: null,
       archivedAt: null,
       dealWatch: null,
@@ -375,9 +404,19 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     const watcher = this.requireWatcher(searchId);
     const purchaseMode =
       options.purchaseMode !== undefined ? options.purchaseMode : watcher.row.purchaseMode;
-    const autoTravel = options.autoTravel ?? watcher.row.autoTravel;
+    const detectionMode = options.detectionMode ?? watcher.row.detectionMode;
+    const modeChanged = detectionMode !== watcher.row.detectionMode;
+    const calm = detectionMode === 'calm';
+    if (calm) {
+      assertCalmAllows(options.autoTravel, options.autoBuy);
+      if (watcher.row.dealWatch !== null) {
+        throw new ConflictException(`search ${searchId} is in deal mode — it cannot be calm`);
+      }
+    }
+    // Switching to calm disarms what was armed; switching back does not re-arm.
+    const autoTravel = !calm && (options.autoTravel ?? watcher.row.autoTravel);
     this.assertAutoTravelAllowed(autoTravel, watcher.row.filters, purchaseMode);
-    const autoBuy = options.autoBuy ?? watcher.row.autoBuy;
+    const autoBuy = !calm && (options.autoBuy ?? watcher.row.autoBuy);
     // Only gate when Buy is being turned ON in THIS request — an unrelated patch
     // (rename, pause, purchase-mode) on a search with a persisted autoBuy must NOT
     // be blocked by a later permission revocation (decision #2=B: the intent is
@@ -398,7 +437,12 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       purchaseMode,
       enabled,
       archivedAt,
+      detectionMode,
+      calmIntervalMinutes: options.calmIntervalMinutes ?? watcher.row.calmIntervalMinutes,
     };
+    // An explicit per-search act, and a halted or sticky live record means
+    // nothing to the other kind of detection.
+    if (modeChanged) watcher.health = freshHealth();
     this.database
       .update(searches)
       .set({
@@ -408,6 +452,8 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         purchaseMode: watcher.row.purchaseMode,
         enabled: watcher.row.enabled,
         archivedAt: watcher.row.archivedAt,
+        detectionMode: watcher.row.detectionMode,
+        calmIntervalMinutes: watcher.row.calmIntervalMinutes,
       })
       .where(eq(searches.id, searchId))
       .run();
@@ -444,16 +490,16 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         watcher.health = freshHealth();
         this.startEnabledWatcher(watcher);
       } else if (
-        options.purchaseMode !== undefined &&
+        (options.purchaseMode !== undefined || modeChanged) &&
         enabled &&
         !this.detectionPaused &&
         this.roomEnabled(watcher)
       ) {
-        // A purchase-mode change alters the executed query — restart detection
-        // (only if it's actually running; a gated search picks up the new query
-        // when it next starts).
+        // A purchase-mode change alters the executed query, a mode change the
+        // engines — restart detection (only if it's actually running; a gated
+        // search picks both up when it next starts).
         this.stopEngines(watcher);
-        this.startWatcher(watcher);
+        this.startEnabledWatcher(watcher);
       }
     }
     this.publishSearchesChanged();
@@ -1023,6 +1069,10 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         } catch {
           autoTravel = false;
         }
+        // Deal mode wins over calm: the two do not combine.
+        const detectionMode =
+          (entry.dealWatch ?? null) === null ? (entry.detectionMode ?? 'live') : 'live';
+        if (detectionMode === 'calm') autoTravel = false;
         if (!autoTravel) autoBuy = false; // autoBuy requires autoTravel
         try {
           this.assertAutoBuyAllowed(autoBuy);
@@ -1040,6 +1090,8 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
           purchaseMode: entry.purchaseMode,
           filters: entry.filters,
           addedAt: entry.addedAt,
+          detectionMode,
+          calmIntervalMinutes: entry.calmIntervalMinutes ?? CALM_INTERVAL_DEFAULT_MINUTES,
           roomId: entry.roomId !== null ? (roomIdByExportedId.get(entry.roomId) ?? null) : null,
           archivedAt: entry.archivedAt ?? null,
           // Import always lands as pending-derive (ImportService rebuilt it) —
@@ -1145,6 +1197,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     const { autoTravel, enabled, archivedAt } = watcher.row;
     return (
       autoTravel &&
+      !isCalm(watcher) &&
       enabled &&
       archivedAt === null &&
       !this.detectionPaused &&
@@ -1154,7 +1207,8 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
 
   /** Narrow read used by the BuyAutomationService's travel-success subscriber. */
   isAutoBuyEnabled(searchId: string): boolean {
-    return this.watchers.get(searchId)?.row.autoBuy ?? false;
+    const watcher = this.watchers.get(searchId);
+    return watcher !== undefined && !isCalm(watcher) && watcher.row.autoBuy;
   }
 
   getSearchRef(searchId: string): TradeSearchRef | null {
@@ -1309,6 +1363,7 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         (watcher) =>
           watcher.row.enabled &&
           watcher.row.archivedAt === null &&
+          !isCalm(watcher) &&
           watcher.pollEngine !== null &&
           (!watcher.wsConnected || watcher.catchUpOwed),
       );
@@ -1348,6 +1403,39 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
     } finally {
       this.tickInFlight = false;
     }
+  }
+
+  /** At most one calm poll — exposed for tests; production runs it on the timer. */
+  async runCalmTick(): Promise<void> {
+    if (this.guard.tripped || this.detectionPaused) return;
+    const running = [...this.watchers.values()].filter(
+      (watcher) => isCalm(watcher) && watcher.pollEngine !== null && this.isEligibleToRun(watcher),
+    );
+    await this.calmSchedule.runDue(
+      running,
+      (watcher) => watcher.row.calmIntervalMinutes * MS_PER_MINUTE,
+      (watcher) => this.pollCalmSearch(watcher),
+    );
+  }
+
+  private async pollCalmSearch(watcher: Watcher): Promise<CalmPollResult> {
+    const poll = watcher.pollEngine as PollEngine;
+    const hadError = watcher.status === 'degraded' && watcher.statusDetail === 'error';
+    try {
+      await poll.tick();
+    } catch (error) {
+      // Live traffic has the budget: nothing wrong with the search.
+      if (error instanceof BusyError) return 'skipped';
+      if (watcher.pollEngine !== poll) return 'skipped';
+      this.logger.warn(`calm poll failed: ${errorMessage(error)}`);
+      this.publishEngineStatus(watcher, 'degraded', 'error');
+      return 'polled';
+    }
+    if (watcher.pollEngine !== poll) return 'skipped';
+    if (hadError && watcher.statusDetail === 'error') {
+      this.publishEngineStatus(watcher, 'active', null);
+    }
+    return 'polled';
   }
 
   /**
@@ -1480,8 +1568,10 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         this.stopEngines(watcher);
         // Sticky (plan 43 blind family): after the guard resets and the drip
         // restarts the engines, the row stays degraded until the stability
-        // window proves the recovery — no instant 'active'.
-        this.enterStickyDegraded(watcher, 'guard-halted');
+        // window proves the recovery — no instant 'active'. A calm search has no
+        // socket to prove it with, so its flag would never clear.
+        if (isCalm(watcher)) this.publishEngineStatus(watcher, 'degraded', 'guard-halted');
+        else this.enterStickyDegraded(watcher, 'guard-halted');
       }
     }
   }
@@ -1555,18 +1645,28 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
         continue;
       }
       this.startWatcher(watcher);
-      if (index < pending.length - 1) {
+      // The gap is for socket connects; a calm start opens none.
+      if (index < pending.length - 1 && !isCalm(watcher)) {
         await sleep(this.detectionStaggerGapMs());
       }
     }
   }
 
-  private wsFactory(): EngineFactory | undefined {
-    return this.engineRegistry.find((factory) => factory.kind === 'ws');
+  private engineFactory(kind: EngineFactory['kind']): EngineFactory | undefined {
+    return this.engineRegistry.find((factory) => factory.kind === kind);
   }
 
-  private pollFactory(): EngineFactory | undefined {
-    return this.engineRegistry.find((factory) => factory.kind === 'poll');
+  /** What earlier runs of a calm search already turned into hits. */
+  private fetchedListingIds(searchId: string): Set<string> {
+    const rows = this.database
+      .select({ listingId: hits.listingId })
+      .from(hits)
+      .where(eq(hits.searchId, searchId))
+      .orderBy(desc(hits.id))
+      .limit(this.config.SEEN_IDS_CAP)
+      .all();
+    // Oldest first: the seen-set evicts in insertion order.
+    return new Set(rows.reverse().map((row) => row.listingId));
   }
 
   /**
@@ -1591,9 +1691,17 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       ...(watcher.wsLostAtMs === null ? {} : { coverSinceMs: watcher.wsLostAtMs }),
     };
 
+    if (isCalm(watcher)) {
+      this.startPollEngine(watcher, this.engineFactory('calm'), {
+        ...context,
+        seenIds: this.fetchedListingIds(watcher.row.id),
+      });
+      return;
+    }
+
     watcher.wsConnected = false;
     watcher.wsRateLimited = false;
-    const wsFactory = this.wsFactory();
+    const wsFactory = this.engineFactory('ws');
     if (wsFactory) {
       const ws = wsFactory.create();
       watcher.wsEngine = ws;
@@ -1715,9 +1823,16 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
 
   private startPollCoverage(watcher: Watcher, context: EngineContext): void {
     if (watcher.pollEngine || watcher.wsConnected) return;
-    const pollFactory = this.pollFactory();
-    if (!pollFactory) return;
-    const poll = pollFactory.create();
+    this.startPollEngine(watcher, this.engineFactory('poll'), context);
+  }
+
+  private startPollEngine(
+    watcher: Watcher,
+    factory: EngineFactory | undefined,
+    context: EngineContext,
+  ): void {
+    if (!factory) return;
+    const poll = factory.create();
     watcher.pollEngine = poll;
     poll.start(context, {
       onListings: (listings) => this.recordHits(watcher, listings),
@@ -2098,6 +2213,8 @@ export class SearchManager implements OnApplicationBootstrap, OnApplicationShutd
       purchaseMode: (row.purchaseMode as PurchaseMode | null) ?? null,
       filters: row.filters,
       addedAt: row.addedAt,
+      detectionMode: row.detectionMode === 'calm' ? 'calm' : 'live',
+      calmIntervalMinutes: row.calmIntervalMinutes,
       // A stale membership (room row gone) self-heals to top-level.
       roomId: row.roomId !== null && this.rooms.has(row.roomId) ? row.roomId : null,
       archivedAt: row.archivedAt,

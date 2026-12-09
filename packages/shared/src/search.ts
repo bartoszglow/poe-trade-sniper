@@ -21,6 +21,18 @@ export const PURCHASE_MODES: PurchaseMode[] = [
 ];
 
 /**
+ * How a search detects. `live` = the trade site's socket (poll covers its gaps);
+ * `calm` = no socket, a cheapest-first search every few minutes, for shopping
+ * where seconds do not matter. Calm searches never auto-travel or auto-buy.
+ */
+export const DETECTION_MODES = ['live', 'calm'] as const;
+export type DetectionMode = (typeof DETECTION_MODES)[number];
+
+export const CALM_INTERVAL_DEFAULT_MINUTES = 5;
+export const CALM_INTERVAL_MIN_MINUTES = 2;
+export const CALM_INTERVAL_MAX_MINUTES = 1_440;
+
+/**
  * A watched trade search managed by the SearchManager.
  * `filters` holds the raw trade-site query JSON recovered via the resolve
  * endpoint — treated as opaque here; the trade-api adapter owns its shape.
@@ -52,6 +64,9 @@ export interface ManagedSearch {
   filters: unknown;
   /** ISO-8601 timestamp of when the search was added. */
   addedAt: string;
+  detectionMode: DetectionMode;
+  /** Minutes between polls of a calm search; kept (and ignored) while live. */
+  calmIntervalMinutes: number;
   /** Room (named group) this search belongs to, or null = top level. */
   roomId: string | null;
   /**

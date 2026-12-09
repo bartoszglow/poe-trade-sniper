@@ -405,6 +405,9 @@ export const EN = {
   'searches.restore': 'Restore {label}',
   'searches.deleteConfirmTitle': 'Delete search',
   'searches.deleteConfirmBody': 'Delete "{label}"? Its hit history goes with it.',
+  'searches.calmBadge': 'calm · {minutes} min',
+  'searches.calmTip':
+    'No live socket: the cheapest listings are checked at most this often. Never auto-travels or buys.',
   'searches.archivedSection': 'Archived',
   'searches.archivedOn': 'archived {time}',
   'searches.last': 'last {time}',
@@ -1069,6 +1072,9 @@ export const PL: Record<MessageKey, string> = {
   'searches.restore': 'Przywróć {label}',
   'searches.deleteConfirmTitle': 'Usuń wyszukiwanie',
   'searches.deleteConfirmBody': 'Usunąć „{label}”? Historia trafień zniknie razem z nim.',
+  'searches.calmBadge': 'spokojne · {minutes} min',
+  'searches.calmTip':
+    'Bez połączenia na żywo: najtańsze oferty są sprawdzane najczęściej co tyle. Nigdy nie podróżuje ani nie kupuje samo.',
   'searches.archivedSection': 'Zarchiwizowane',
   'searches.archivedOn': 'zarchiwizowano {time}',
   'searches.last': 'ostatnie {time}',

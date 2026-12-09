@@ -9,6 +9,8 @@ export interface EngineContext {
   correlationId: string;
   /** Set when covering for a lost live socket: when it was lost. */
   coverSinceMs?: number;
+  /** Ids already fetched, when the caller keeps them across engine restarts. */
+  seenIds?: Set<string>;
 }
 
 export interface EngineCallbacks {

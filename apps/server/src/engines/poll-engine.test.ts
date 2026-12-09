@@ -1,3 +1,4 @@
+import { loadConfig } from '../config/env.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { Listing } from '@poe-sniper/shared';
 import type { EngineCallbacks, EngineContext } from './detection-engine.js';
@@ -7,6 +8,7 @@ import {
   reconnectDelayFromLadder,
 } from './live-message.js';
 import { PollEngine, type PollTradeApi } from './poll-engine.js';
+import { calmProfile } from './poll-profile.js';
 
 const CONTEXT: EngineContext = {
   search: { realm: 'poe2', league: 'Standard', searchId: 's1' },
@@ -179,6 +181,86 @@ describe('PollEngine', () => {
     engine.stop();
     await engine.tick();
     expect(tradeApi.executeSearch).not.toHaveBeenCalled();
+  });
+});
+
+describe('PollEngine with the calm profile', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => `id${index}`);
+
+  function calmSetup(seenIds: Set<string>, results: string[]) {
+    const waitForCalmTurn = vi.fn(() => Promise.resolve());
+    const executeSearch = vi.fn(() =>
+      Promise.resolve({ ids: results, total: results.length, rateLimited: false }),
+    );
+    const fetchListings = vi.fn((_search: unknown, wanted: string[]) =>
+      Promise.resolve({
+        listings: wanted.map((listingId) => ({
+          listingId,
+          listedAt: '2020-01-01T00:00:00Z',
+        })) as unknown as Listing[],
+        unfetched: [],
+        rejected: [],
+      }),
+    );
+    const config = loadConfig({});
+    const engine = new PollEngine(
+      config,
+      { executeSearch, fetchListings },
+      calmProfile(config, { waitForCalmTurn }),
+    );
+    const onListings = vi.fn();
+    const context = {
+      search: { realm: 'poe2', league: 'Standard', searchId: 's1' },
+      query: { stats: [] },
+      correlationId: 'cid',
+      seenIds,
+    };
+    engine.start(context, { onListings, onStatus: vi.fn(), onDropped: vi.fn() });
+    return { engine, executeSearch, fetchListings, onListings, waitForCalmTurn, context };
+  }
+
+  it('asks cheapest first and reports at most ten unseen ids from the first round on', async () => {
+    const { engine, executeSearch, fetchListings, onListings, waitForCalmTurn } = calmSetup(
+      new Set(['id0']),
+      ids(25),
+    );
+
+    await engine.tick();
+
+    expect(executeSearch).toHaveBeenCalledWith(expect.anything(), { stats: [] }, 'cid', {
+      price: 'asc',
+    });
+    expect(fetchListings.mock.calls.map((call) => call[1])).toEqual([ids(25).slice(1, 11)]);
+    expect(onListings.mock.calls[0]![0]).toHaveLength(10);
+    expect(waitForCalmTurn.mock.calls).toEqual([['search'], ['fetch']]);
+
+    await engine.tick();
+    expect(fetchListings.mock.calls[1]![1]).toEqual(ids(25).slice(11, 21));
+  });
+
+  it('never fetches a seen id again, also after a restart with the same set', async () => {
+    const seen = new Set<string>();
+    const { engine, fetchListings, context } = calmSetup(seen, ids(3));
+
+    await engine.tick();
+    await engine.tick();
+    engine.stop();
+    engine.start(context, { onListings: vi.fn(), onStatus: vi.fn(), onDropped: vi.fn() });
+    await engine.tick();
+
+    expect(fetchListings).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when stopped while waiting for its turn', async () => {
+    const { engine, executeSearch, waitForCalmTurn } = calmSetup(new Set(), ids(3));
+    waitForCalmTurn.mockImplementationOnce(() => {
+      engine.stop();
+      return Promise.resolve();
+    });
+
+    await engine.tick();
+
+    expect(executeSearch).not.toHaveBeenCalled();
   });
 });
 
