@@ -69,7 +69,7 @@ function createManager(
     resolveQuery: vi.fn(() => Promise.resolve(resolvedQuery)),
     executeSearch,
     fetchListings: vi.fn(() => Promise.resolve(fetched([]))),
-    waitForCalmTurn: vi.fn(() => Promise.resolve()),
+    waitBehindLive: vi.fn(() => Promise.resolve()),
   } as unknown as TradeApiClient;
 
   // Observable persistent ws engines (one per search); poll covers the gaps.
@@ -2136,7 +2136,7 @@ describe('calm searches', () => {
 
   it('stays healthy when there is no room for it', async () => {
     await withManager(async ({ manager, tradeApi, executeSearch }) => {
-      vi.mocked(tradeApi.waitForCalmTurn).mockRejectedValueOnce(new BusyError());
+      vi.mocked(tradeApi.waitBehindLive).mockRejectedValueOnce(new BusyError());
       await manager.add('AbCdEf123', calm);
 
       await manager.runCalmTick();

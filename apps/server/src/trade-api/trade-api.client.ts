@@ -462,7 +462,7 @@ export class TradeApiClient {
     correlationId: string,
   ): Promise<{ entries: unknown[]; total: number; rateLimited: boolean }> {
     const limited = { entries: [], total: 0, rateLimited: true };
-    if (deferrable) await this.waitForBackgroundTurn(0);
+    if (deferrable) await this.waitBehindLive('search');
     const searchUrl = `${this.config.POE_BASE_URL}/api/trade2/search/${realm}/${encodeURIComponent(league)}`;
     const searchResponse = await this.request(
       POLICY_SEARCH,
@@ -496,7 +496,7 @@ export class TradeApiClient {
     // deeper samples chunk into spaced calls like the detection path's fetchListings.
     const entries: unknown[] = [];
     for (let offset = 0; offset < ids.length; offset += FETCH_IDS_PER_CALL) {
-      if (deferrable) await this.waitForBackgroundTurn(DEFERRABLE_FETCH_SPACING_MS);
+      if (deferrable) await this.waitBehindLive('fetch');
       const chunk = ids.slice(offset, offset + FETCH_IDS_PER_CALL);
       const fetchUrl = `${this.config.POE_BASE_URL}/api/trade2/fetch/${chunk.join(',')}?query=${searchPayload.id}&realm=${realm}`;
       const fetchResponse = await this.request(
@@ -520,40 +520,27 @@ export class TradeApiClient {
   }
 
   /**
-   * A calm poll's turn before one search or fetch: the listing read's wait, and
-   * additionally nobody queued or held on that budget. Send right after it resolves.
+   * The turn of background work (listing read, calm poll) before one search or
+   * fetch. It waits OUTSIDE the governor's queue, so that a live fetch never
+   * stands behind it: its own gap, room under the guard, and nobody queued or
+   * held on that budget. Send right after it resolves. Throws when the guard is
+   * tripped, or when no turn comes within a guard window.
    */
-  waitForCalmTurn(policy: 'search' | 'fetch'): Promise<void> {
-    return policy === 'search'
-      ? this.waitForBackgroundTurn(0, { policy: POLICY_SEARCH, spacingMs: 0 })
-      : this.waitForBackgroundTurn(DEFERRABLE_FETCH_SPACING_MS, {
-          policy: POLICY_FETCH,
-          spacingMs: this.config.FETCH_SPACING_MS,
-        });
-  }
-
-  /**
-   * Holds background work OUTSIDE the governor's queue, so that a live fetch never
-   * waits behind it: first its own gap, then room under the guard. Throws when the
-   * guard is tripped, or when no room appears within a guard window.
-   */
-  private async waitForBackgroundTurn(
-    gapMs: number,
-    idle?: { policy: string; spacingMs: number },
-  ): Promise<void> {
+  async waitBehindLive(policy: 'search' | 'fetch'): Promise<void> {
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const isFetch = policy === 'fetch';
+    const gapMs = isFetch ? DEFERRABLE_FETCH_SPACING_MS : 0;
     const gapLeft = this.lastDeferrableFetchMs + gapMs - Date.now();
     if (gapLeft > 0) await pause(gapLeft);
+    const policyKey = isFetch ? POLICY_FETCH : POLICY_SEARCH;
+    const spacingMs = isFetch ? this.config.FETCH_SPACING_MS : 0;
     const deadline = Date.now() + GUARD_WINDOW_MS;
-    while (
-      !this.guard.hasBackgroundRoom() ||
-      (idle !== undefined && !this.governor.isIdle(idle.policy, idle.spacingMs))
-    ) {
+    while (!this.guard.hasBackgroundRoom() || !this.governor.isIdle(policyKey, spacingMs)) {
       if (this.guard.tripped) throw new GuardTrippedError();
       if (Date.now() >= deadline) throw new BusyError();
       await pause(this.config.LIVE_FETCH_HOLD_MS);
     }
-    if (gapMs > 0) this.lastDeferrableFetchMs = Date.now();
+    if (isFetch) this.lastDeferrableFetchMs = Date.now();
   }
 
   /**

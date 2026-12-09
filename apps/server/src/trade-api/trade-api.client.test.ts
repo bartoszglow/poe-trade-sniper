@@ -337,7 +337,7 @@ describe('calm polling', () => {
     try {
       await governor.acquire('fetch', 100);
       let turn = false;
-      const waiting = client.waitForCalmTurn('fetch').then(() => {
+      const waiting = client.waitBehindLive('fetch').then(() => {
         turn = true;
       });
       await Promise.resolve();

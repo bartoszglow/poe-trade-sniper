@@ -188,7 +188,7 @@ describe('PollEngine with the calm profile', () => {
   const ids = (count: number) => Array.from({ length: count }, (_, index) => `id${index}`);
 
   function calmSetup(seenIds: Set<string>, results: string[]) {
-    const waitForCalmTurn = vi.fn(() => Promise.resolve());
+    const waitBehindLive = vi.fn(() => Promise.resolve());
     const executeSearch = vi.fn(() =>
       Promise.resolve({ ids: results, total: results.length, rateLimited: false }),
     );
@@ -206,7 +206,7 @@ describe('PollEngine with the calm profile', () => {
     const engine = new PollEngine(
       config,
       { executeSearch, fetchListings },
-      calmProfile(config, { waitForCalmTurn }),
+      calmProfile(config, { waitBehindLive }),
     );
     const onListings = vi.fn();
     const context = {
@@ -216,11 +216,11 @@ describe('PollEngine with the calm profile', () => {
       seenIds,
     };
     engine.start(context, { onListings, onStatus: vi.fn(), onDropped: vi.fn() });
-    return { engine, executeSearch, fetchListings, onListings, waitForCalmTurn, context };
+    return { engine, executeSearch, fetchListings, onListings, waitBehindLive, context };
   }
 
   it('asks cheapest first and watches only the ten cheapest, from the first round on', async () => {
-    const { engine, executeSearch, fetchListings, onListings, waitForCalmTurn } = calmSetup(
+    const { engine, executeSearch, fetchListings, onListings, waitBehindLive } = calmSetup(
       new Set(['id0']),
       ids(25),
     );
@@ -232,7 +232,7 @@ describe('PollEngine with the calm profile', () => {
     });
     expect(fetchListings.mock.calls.map((call) => call[1])).toEqual([ids(25).slice(1, 10)]);
     expect(onListings.mock.calls[0]![0]).toHaveLength(9);
-    expect(waitForCalmTurn.mock.calls).toEqual([['search'], ['fetch']]);
+    expect(waitBehindLive.mock.calls).toEqual([['search'], ['fetch']]);
 
     // Nothing new among the cheapest: the dearer ones are never fetched.
     await engine.tick();
@@ -253,8 +253,8 @@ describe('PollEngine with the calm profile', () => {
   });
 
   it('sends nothing when stopped while waiting for its turn', async () => {
-    const { engine, executeSearch, waitForCalmTurn } = calmSetup(new Set(), ids(3));
-    waitForCalmTurn.mockImplementationOnce(() => {
+    const { engine, executeSearch, waitBehindLive } = calmSetup(new Set(), ids(3));
+    waitBehindLive.mockImplementationOnce(() => {
       engine.stop();
       return Promise.resolve();
     });

@@ -27,13 +27,13 @@ const CALM_MAX_FRESH_IDS = 10;
  */
 export function calmProfile(
   config: Pick<AppConfig, 'FETCH_BATCH_SIZE'>,
-  tradeApi: Pick<TradeApiClient, 'waitForCalmTurn'>,
+  tradeApi: Pick<TradeApiClient, 'waitBehindLive'>,
 ): PollProfile {
   return {
     sort: { price: 'asc' },
     maxFreshIds: Math.min(CALM_MAX_FRESH_IDS, config.FETCH_BATCH_SIZE),
     topResults: CALM_MAX_FRESH_IDS,
     newListingsOnly: false,
-    waitTurn: (policy) => tradeApi.waitForCalmTurn(policy),
+    waitTurn: (policy) => tradeApi.waitBehindLive(policy),
   };
 }

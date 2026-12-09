@@ -193,6 +193,8 @@ function AddSearchForm({ onAdd }: { onAdd: (payload: AddSearchPayload) => Promis
   const [label, setLabel] = useState('');
   const [league, setLeague] = useState('');
   const [autoTravel, setAutoTravel] = useState(false);
+  // Calm excludes auto-travel and deal watch; the switches below follow.
+  const [calm, setCalm] = useState(false);
   // Deal watch at add time (D-dw-16) — off by default; the fields reveal on toggle.
   const [dealEnabled, setDealEnabled] = useState(false);
   const [dealMode, setDealMode] = useState<DealWatchMode>('percent');
@@ -283,6 +285,7 @@ function AddSearchForm({ onAdd }: { onAdd: (payload: AddSearchPayload) => Promis
         label: label.trim() || undefined,
         league: effectiveLeague,
         autoTravel,
+        detectionMode: calm ? 'calm' : 'live',
         // D-dw-16: arm deal mode in the same request when the subsection is on.
         dealWatch:
           dealEnabled && dealThresholdValid && dealSampleSizeValid
@@ -316,6 +319,7 @@ function AddSearchForm({ onAdd }: { onAdd: (payload: AddSearchPayload) => Promis
     setInput('');
     setLabel('');
     setAutoTravel(false);
+    setCalm(false);
     setDealEnabled(false);
     setDealMode('percent');
     setDealThreshold('');
@@ -408,6 +412,7 @@ function AddSearchForm({ onAdd }: { onAdd: (payload: AddSearchPayload) => Promis
         <span className="flex items-center gap-2 text-sm text-ink-muted">
           <Switch
             checked={dealEnabled}
+            disabled={calm}
             onChange={setDealEnabled}
             label={t('searches.dealSetupToggle')}
           />
@@ -434,11 +439,25 @@ function AddSearchForm({ onAdd }: { onAdd: (payload: AddSearchPayload) => Promis
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <span className="flex items-center gap-2 text-sm text-ink-muted">
-          <Switch checked={autoTravel} onChange={setAutoTravel} label={t('searches.autoTravel')} />
+          <Switch
+            checked={autoTravel}
+            disabled={calm}
+            onChange={setAutoTravel}
+            label={t('searches.autoTravel')}
+          />
           {t('searches.autoTravelInline')}
           {autoTravel && (
             <span className="text-xs text-warn">{t('searches.autoTravelWarning')}</span>
           )}
+        </span>
+        <span className="flex items-center gap-2 text-sm text-ink-muted">
+          <Switch
+            checked={calm}
+            disabled={autoTravel || dealEnabled}
+            onChange={setCalm}
+            label={t('searches.calmInline')}
+          />
+          {t('searches.calmInline')}
         </span>
         <div className="flex-1" />
         {errorMessage && <span className="text-sm text-danger">{errorMessage}</span>}
