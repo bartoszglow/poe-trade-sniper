@@ -325,3 +325,20 @@ describe('RateLimitGovernor', () => {
     expect(sentAt[1]! - sentAt[0]!).toBeLessThan(2_000);
   });
 });
+
+describe('RateLimitGovernor budget report', () => {
+  it('joins GGG headers, own sends and attribution', async () => {
+    const governor = new RateLimitGovernor(stubSettings().service, {
+      RATE_LIMIT_COOLDOWN_MS: 1_000,
+    });
+    const ticket = await governor.acquire('search', 0, 'alpha');
+    governor.noteResponse('search', 200, searchHeaders('30:300:1800', '4:300:0'), ticket);
+    await governor.acquire('search', 0, 'alpha');
+
+    const report = governor.budgetReport(new Set(['alpha']));
+    expect(report.policies.map((policy) => policy.policy)).toEqual(['search', 'fetch', 'exchange']);
+    expect(report.policies[0]?.windows[0]?.used).toBe(5);
+    expect(report.policies[1]?.observedAt).toBeNull();
+    expect(report.searches[0]?.lastHour.search).toBe(2);
+  });
+});

@@ -1,9 +1,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { clampAggressiveness } from '@poe-sniper/shared';
+import { clampAggressiveness, type RateBudget } from '@poe-sniper/shared';
 import { APP_CONFIG, type AppConfig } from '../config/env.js';
 import { AppSettingsService } from '../settings/app-settings.service.js';
+import { BudgetLedger } from './budget-ledger.js';
 import { LockoutStore, type Lockouts } from './lockout-store.js';
 import { paceFor, parseRateLimitHeaders, type RateLimitSnapshot } from './rate-limit-headers.js';
+import { RequestAttribution } from './request-attribution.js';
 
 export interface GovernorStatus {
   pausedUntil: string | null;
@@ -14,6 +16,9 @@ export interface GovernorStatus {
 
 /** A waiting caller looks again this often: pace and holds change under it. */
 const RECHECK_MS = 1_000;
+
+/** In the budget report even before GGG has said anything about them. */
+const REPORTED_POLICIES = ['search', 'fetch', 'exchange'];
 
 interface PolicyBudget {
   /** Callers take their turn behind this, one at a time. */
@@ -47,6 +52,8 @@ export class RateLimitGovernor {
   private globalPauseUntilMs = 0;
   private readonly budgets = new Map<string, PolicyBudget>();
   private readonly policySnapshots = new Map<string, RateLimitSnapshot>();
+  private readonly ledger = new BudgetLedger();
+  private readonly attribution = new RequestAttribution();
 
   // Explicit @Inject: tsx/esbuild emits no decorator metadata. AppSettingsService
   // is @Global, so this is a one-way dependency (governor → settings), no cycle.
@@ -107,15 +114,23 @@ export class RateLimitGovernor {
    * served in order and nobody books a time ahead, so a new hold applies to all of
    * them and a cleared one releases them.
    */
-  acquire(policyKey: string, minSpacingMs: number): Promise<void> {
+  acquire(
+    policyKey: string,
+    minSpacingMs: number,
+    searchId: string | null = null,
+  ): Promise<number> {
     const budget = this.budget(policyKey);
     budget.waiting += 1;
     const turn = budget.queue
-      .then(() => this.waitForTurn(policyKey, budget, minSpacingMs))
+      .then(async () => {
+        await this.waitForTurn(policyKey, budget, minSpacingMs);
+        this.attribution.note(policyKey, searchId);
+        return this.ledger.noteSend(policyKey);
+      })
       .finally(() => {
         budget.waiting -= 1;
       });
-    budget.queue = turn;
+    budget.queue = turn.then(() => undefined);
     return turn;
   }
 
@@ -158,9 +173,10 @@ export class RateLimitGovernor {
   }
 
   /** Feed every GGG response back so live header data steers the budget. */
-  noteResponse(policyKey: string, status: number, headers: Headers): void {
+  noteResponse(policyKey: string, status: number, headers: Headers, ticket?: number): void {
     const snapshot = parseRateLimitHeaders(headers);
     if (snapshot) {
+      this.ledger.noteObservation(policyKey, snapshot, ticket);
       this.policySnapshots.set(policyKey, snapshot);
       const pace = paceFor(snapshot, this.aggressiveness());
       // A running restriction is waited out once (the hold); only the near-cap
@@ -216,6 +232,21 @@ export class RateLimitGovernor {
       pausedUntil: pausedUntilMs > now ? new Date(pausedUntilMs).toISOString() : null,
       held: Object.fromEntries(held) as Record<string, string>,
       policies: Object.fromEntries(this.policySnapshots),
+    };
+  }
+
+  budgetReport(watchedSearchIds: ReadonlySet<string>): RateBudget {
+    const aggressiveness = this.aggressiveness();
+    const policyKeys = new Set([...REPORTED_POLICIES, ...this.ledger.observedPolicies()]);
+    return {
+      policies: [...policyKeys].map((policyKey) =>
+        this.ledger.usage(
+          policyKey,
+          aggressiveness,
+          this.budgets.get(policyKey)?.lockedUntilMs ?? 0,
+        ),
+      ),
+      ...this.attribution.report(watchedSearchIds),
     };
   }
 

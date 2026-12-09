@@ -163,7 +163,9 @@ export class TradeApiClient {
       return query;
     }
     const url = `${this.config.POE_BASE_URL}/api/trade2/search/${search.realm}/${encodeURIComponent(search.league)}/${search.searchId}`;
-    const response = await this.request(POLICY_SEARCH, 0, url, {}, correlationId);
+    const response = await this.request(POLICY_SEARCH, 0, url, {}, correlationId, {
+      searchId: search.searchId,
+    });
     if (!response.ok) {
       throw new TradeApiError(
         response.status,
@@ -195,6 +197,7 @@ export class TradeApiClient {
         body: JSON.stringify({ query, sort }),
       },
       correlationId,
+      { searchId: search.searchId },
     );
     if (response.status === 429) {
       return { ids: [], total: 0, rateLimited: true };
@@ -235,6 +238,7 @@ export class TradeApiClient {
           url,
           {},
           correlationId,
+          { searchId: search.searchId },
         );
         if (response.status === 429) {
           // Governor is paused already; leave this batch and the rest to the caller.
@@ -627,7 +631,7 @@ export class TradeApiClient {
       `${this.config.POE_BASE_URL}/my-account`,
       { redirect: 'manual' },
       correlationId,
-      candidate,
+      { candidate },
     );
     const loggedIn = response.status === 200;
     // The stored session's status only ever describes the stored session.
@@ -647,8 +651,15 @@ export class TradeApiClient {
     url: string,
     init: RequestInit,
     correlationId: string,
-    /** Probe a session that is not stored (yet). */
-    candidate?: SessionState,
+    {
+      candidate,
+      searchId = null,
+    }: {
+      /** Probe a session that is not stored (yet). */
+      candidate?: SessionState;
+      /** The search this request is for, when the caller works for one. */
+      searchId?: string | null;
+    } = {},
   ): Promise<Response> {
     const method = init.method ?? 'GET';
     const startMs = Date.now();
@@ -685,7 +696,7 @@ export class TradeApiClient {
       throw new GuardTrippedError();
     }
 
-    await this.governor.acquire(policyKey, spacingMs);
+    const ticket = await this.governor.acquire(policyKey, spacingMs, searchId);
     let response: Response;
     try {
       response = await this.fetchFn(url, {
@@ -714,7 +725,7 @@ export class TradeApiClient {
       throw error;
     }
 
-    this.governor.noteResponse(policyKey, response.status, response.headers);
+    this.governor.noteResponse(policyKey, response.status, response.headers, ticket);
     this.recordHttp(
       method,
       url,
