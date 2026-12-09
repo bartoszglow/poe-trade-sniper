@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config/env.js';
 import type { TradeSearchRef } from '../trade-api/trade-api.client.js';
@@ -100,6 +101,36 @@ describe('WsEngine bursts', () => {
 
     await vi.waitFor(() => expect(onDropped).toHaveBeenCalledExactlyOnceWith(1));
     expect(fetchListings).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('WsEngine listing count', () => {
+  it('records the frame count and logs it against what the fetch returned', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const record = vi.fn();
+    const engine = new WsEngine(
+      loadConfig({}),
+      { fetchListings: vi.fn(() => Promise.resolve(NOTHING)) },
+      () => null,
+      { allowWsConnect: () => true, wsConnectDelayMs: () => 0, hasHttpHeadroom: () => true },
+      { record },
+    );
+    const internal = engine as unknown as WsEngineInternals;
+    internal.context = { search: SEARCH, query: {}, correlationId: 'cid' };
+    internal.callbacks = { onListings: vi.fn(), onStatus: vi.fn(), onDropped: vi.fn() };
+
+    internal.handleMessage(JSON.stringify({ count: 4, result: 'h.a.s' }));
+
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: 'ws-frame',
+        detail: 'count=4 {"count":4,"result":"h.a.s"}',
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledWith('[cid] live fetch: 1 key(s), announced 4, received 0'),
+    );
+    log.mockRestore();
   });
 });
 

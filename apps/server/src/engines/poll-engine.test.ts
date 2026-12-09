@@ -184,11 +184,18 @@ describe('PollEngine', () => {
 
 describe('parseLiveMessage', () => {
   it('extracts ids from the {new: [...]} frame', () => {
-    expect(parseLiveMessage('{"new":["a","b"]}')).toEqual(['a', 'b']);
+    expect(parseLiveMessage('{"new":["a","b"]}')).toEqual({ keys: ['a', 'b'], count: 2 });
   });
 
   it('returns the PoE2 {result: "<token>"} fetch token verbatim', () => {
-    expect(parseLiveMessage('{"result":"eyJ0eXA.eyJpc3M.sig"}')).toEqual(['eyJ0eXA.eyJpc3M.sig']);
+    expect(parseLiveMessage('{"result":"eyJ0eXA.eyJpc3M.sig"}')).toEqual({
+      keys: ['eyJ0eXA.eyJpc3M.sig'],
+      count: null,
+    });
+    expect(parseLiveMessage('{"count":3,"result":"eyJ0eXA.eyJpc3M.sig"}')).toEqual({
+      keys: ['eyJ0eXA.eyJpc3M.sig'],
+      count: 3,
+    });
   });
 
   it('ignores keepalives, junk, the auth ack and empty frames', () => {

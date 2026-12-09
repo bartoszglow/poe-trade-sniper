@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Read a search once.** `POST /api/listings/read` returns what a query lists — name, stack
   size, tab and price — without watching or saving anything. It waits for room under the safety
   guard instead of tripping it.
+- **The logs say how many listings a live signal stood for**, next to how many the fetch
+  returned.
 
 ### Fixed
 

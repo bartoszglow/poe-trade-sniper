@@ -28,6 +28,12 @@ Evidence source for all 2026-06-11 entries: the old `poe2-live-sniper` prototype
 - **A POST search page is not stable** when more than 100 listings share one `indexed`
   time: ids unseen in the previous round appeared with no change in the account.
 
+- A live frame is `{"auth":true}` or `{"count": <n>, "result": "<token>"}`: one token can stand
+  for several new listings. Observed 2026-12-09 in the trade site's own `onmessage` handler.
+  The app records `count` on the frame's network entry and logs `announced` and `received`
+  per live fetch in `app.log`. `TODO(verify)`: whether one fetch of a token returns all `count`
+  listings.
+
 ## Trade website (human-facing) URLs
 
 The desktop UI links out to the trade site. Evidenced format — the same segments the
